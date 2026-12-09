@@ -933,6 +933,36 @@ const zipOf = (files) => {
                 await until('pictures after the change', () => seen.pics.length >= n3 + 30, 400);
                 await g.stop(false);
             });
+            // Most games are kept as .chd files: the same disc as one (tools/chd.js), compressed hunk by hunk.
+            await check('emulator (' + how + '): a .chd is played: the disc compressed as a CHD of a CD is (hunks of eight sectors, the compressed map, the track\'s description), read with each hunk\'s checksum', async () => {
+                const disc = require(path.join(ROOT, 'tools/disc')), chd = require(path.join(ROOT, 'tools/chd'));
+                const raw = disc.discOf(fs.readFileSync(padTest)), packed = chd.chdOf(raw);
+                assert(packed.length < raw.length / 10 && packed.slice(0, 8).toString('latin1') === 'MComprHD', 'not compressed: ' + packed.length + ' of ' + raw.length);
+                put(path.join(realLib, 'games', 'Pad CHD', 'Pad CHD.chd'), packed);
+                await until('the loader free again', () => service.status().game.on === false, 400);
+                seen.pics.length = 0; seen.ends.length = 0;
+                const g = game();
+                g.start('car/Pad CHD', { resume: false, vars: { pcsx_rearmed_frameskip_type: 'disabled' } });
+                await until('the .chd', () => g.step === 'ready' || g.step === 'ended', 1200);
+                assert.strictEqual(g.step, 'ready', 'it ended: ' + seen.ends.join(' ') + ' | ' + said.slice(-6).join(' | '));
+                assert.deepStrictEqual([seen.info.ok, seen.info.discs, seen.info.id], [true, 1, 'PADTESTEX'], JSON.stringify(seen.info));
+                g.pad(2, 0, 0, 0, 0, 0);
+                g.run(true);
+                await until('pictures from the .chd', () => seen.pics.length >= 90, 400);
+                const calm = seen.pics[seen.pics.length - 1];
+                assert.deepStrictEqual([calm.w, calm.h], [320, 240]);
+                // (the test program draws its screen only when its file came off the disc whole: a held button shows)
+                g.pad(2, PAD.CIRCLE | PAD.R1, 0, 0, 0, 0);
+                const n = seen.pics.length;
+                await until('pictures with the buttons held', () => seen.pics.length >= n + 30, 400);
+                const lit = seen.pics[seen.pics.length - 1];
+                g.pad(2, 0, 0, 0, 0, 0);
+                const n2 = seen.pics.length;
+                await until('pictures with them let go', () => seen.pics.length >= n2 + 30, 400);
+                const dark = seen.pics[seen.pics.length - 1];
+                assert(Math.abs(lit.sum - calm.sum) > 3 * Math.max(1, Math.abs(dark.sum - calm.sum)), 'the held buttons do not show: ' + [calm.sum, lit.sum, dark.sum].join(' '));
+                await g.stop(false);
+            });
         } finally { service.stop(0); }
     }
     process.env.PS1_CORE = STAND_IN;

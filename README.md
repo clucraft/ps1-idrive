@@ -110,14 +110,17 @@ The app connects to the loader's socket and asks for a game by an id out of the 
 
 **All of this ran on a PC, on 2026-12-09: Windows 11 on a Ryzen 7 9800X3D, the emulator inside WSL2 (Ubuntu 26.04). No head unit has run any of it.**
 
-- **The tests** (`npm test`): 47 checks pass on Node 24 and on Node 8.17 on Windows (the emulator through WSL), and on Node 8.17 on Linux in WSL (the emulator as on a head unit: started by the loader and handed the app's connection). They cover the packets; picture widths; the pad's mapping; the iDrive controller; the tabs; the loader's game checks, zips, and the page a phone uses (over HTTP, with a stand-in for the firewall program); playing through the loader with a stand-in for the emulator; the gamepad and the sound with stand-ins for their programs; and the real emulator.
+- **The tests** (`npm test`): 48 checks pass on Node 24 and on Node 8.17 on Windows (the emulator through WSL), and on Node 8.17 on Linux in WSL (the emulator as on a head unit: started by the loader and handed the app's connection). They cover the packets; picture widths; the pad's mapping; the iDrive controller; the tabs; the loader's game checks, zips, and the page a phone uses (over HTTP, with a stand-in for the firewall program); playing through the loader with a stand-in for the emulator; the gamepad and the sound with stand-ins for their programs; and the real emulator.
 - **The real emulator** (PCSX-ReARMed 73926073, lightrec): Pad Test through the loader at 60 pictures a second of 320 x 240, with sound, a held button changing the picture, the memory card written, the game's place saved and found again. Its self-check takes about 90 ms for 2 s of Pad Test on this PC: 22 times a PlayStation's speed, on a processor several times the head unit's.
 - **A disc**: Pad Test on a disc image the tests make ([`tools/disc.js`](tools/disc.js): a `.cue` and its `.bin`) starts from the disc's own boot file and plays; two such discs as one game, and the disc changed while it runs.
+- **A `.chd`**: the same disc compressed as a CHD of a CD ([`tools/chd.js`](tools/chd.js): hunks of eight sectors packed with zlib, the compressed map, the track's description) plays through the loader, the reader checking every hunk's checksum. By hand, once: the same with the hunks packed with LZMA, which is what chdman uses for a game's data as a rule (Python's `lzma` did the packing). Both are CHDs this project wrote from the format, not files chdman wrote.
 - **The app in the kit's emulator** (`npm run emu`): the menu, the three tabs, Pad Test from the list at "60 of 60 a second, 3% of a core", the QR code on *Add games*, the phone's page opened in a browser at a phone's size, and all four picture widths.
 
 What has **not** run anywhere:
 
-- **Any commercial game.** Only Pad Test, as a program file and on a disc the project makes. No `.chd` and no `.pbp` has been opened by the real emulator (the loader's checks for them are tested; the emulator's readers for them are PCSX-ReARMed's own, built in).
+- **Any commercial game.** Only Pad Test: as a program file, on a disc the project makes, and that disc as a `.chd`.
+- **A `.chd` that chdman wrote**, and one with music tracks: those are packed with FLAC, and a newer chdman can use zstd. Both readers are built in, and neither has been given a file.
+- **A `.pbp`.** The loader's check for one is tested; the emulator's reader for it is PCSX-ReARMed's own, built in, and has not been given a file.
 - **A real BIOS.** Only the emulator's stand-in.
 - **A real gamepad** in this project. The reader is the NES and SNES loaders' (which an Xbox One S pad played on a car); the sticks and triggers it now passes on were tested against a stand-in.
 - **Sound to a loudspeaker.** The game's sound reaches the loader's player in the tests; nobody has heard it.
@@ -142,7 +145,7 @@ ssh root@<address> "grep -e 'ps1' -e 'gamepad:' -e 'sound:' -e 'car audio:' /var
 5. **Sound, still in Pad Test.** Is it there, does the radio come back when the game is left?
 6. **A game of your own from the phone**, a light one first (2D), as a `.zip`. How long does the upload take, does it start, at what speed? The panel shows "N of 60 a second" and how many pictures were not shown.
 7. **A 3D game.** If it is slow: *High-resolution pictures* shrunk, *Second processor core* always, and the log's lines.
-8. **A game of several discs, a `.chd`, a `.pbp`, and a real BIOS**: each is a way that has not been tried.
+8. **A `.chd` out of your collection** (one with music tracks, if you have one), **a game of several discs, a `.pbp`, and a real BIOS**: each is a way no real file has gone yet.
 9. **A USB stick** with a folder `ps1`.
 
 ## Try it in the emulator
@@ -199,7 +202,7 @@ The loader is installed as it is in `loader/`. A change to it needs a new `versi
 ## Known gaps
 
 - **Everything on a car**, and speed above all: the head unit's Atom A3960 is a slow processor for a PlayStation. 2D games are the likelier ones to run at full speed.
-- **Commercial games, `.chd`, `.pbp`, a real BIOS, a real pad, audible sound:** see above.
+- **Commercial games, a `.chd` from chdman, `.pbp`, a real BIOS, a real pad, audible sound:** see above.
 - **Gamepads other than an Xbox One or Series pad on a cable,** a second player, vibration, and analogue triggers (a trigger is a button here, as on a PlayStation pad).
 - **A PAL game** runs at its 50 pictures a second on the 60 Hz screen, so it scrolls less smoothly.
 - **Room for games:** they are kept on the head unit's own disk, in `/var/opt/clucraft-ps1-loader/library`. How much room a head unit has there is not known; the app's *Add games* tab shows it. A USB stick needs none.
