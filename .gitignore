@@ -1,0 +1,26 @@
+node_modules/
+# toolchains (zig, Node 8), build outputs of the emulator, the dev loader's library of games
+.cache/
+# car packages contain BMW's SDK: never commit or publish them
+dist/
+*.mgu
+# games, BIOS files, memory cards and saved states are their owner's: none belong in git
+*.cue
+*.bin
+*.chd
+*.pbp
+*.iso
+*.img
+*.mdf
+*.mds
+*.ccd
+*.sub
+*.m3u
+*.mcd
+*.state
+*.zip
+*.exe
+# ... but for the test program that comes with the loader, built from padtest/ (tools/build-padtest.js)
+!loader/games/Pad_Test.exe
+# this computer's settings for Claude Code
+.claude/

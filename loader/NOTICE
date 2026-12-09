@@ -1,0 +1,49 @@
+PS1 for iDrive 7 - what is whose, and under which licence
+
+This repository holds two things that are installed apart on the head unit, and they are under different
+licences.
+
+1. The app "PS1" (app/ in the repository; the package the MGU Store installs from store/)
+
+   It contains no emulator. It shows the pictures the emulator makes, sends it the gamepad, and draws the screens.
+
+   - Everything in app/ that is not named below was written for this project, or for its predecessors by the same
+     author (NES for iDrive 7, https://github.com/clucraft/nes-idrive; SNES for iDrive 7,
+     https://github.com/clucraft/snes-idrive), and is under the MIT licence: the file LICENSE.
+   - caraudio.js is M850i-amn/idrive7-apps' apps/amn_iptv/lib/car_audio.js (MIT), as
+     https://github.com/clucraft/plex-idrive carries it.
+   - The app runs on the idrive7-apps kit (https://github.com/cauliflowermossgrape/idrive7-apps, MIT), whose
+     runtime is packed with it. The kit's GPU renderer and its emulator's draw engine are GPL-3.0-or-later and run
+     as their own programs; neither is in the app's package.
+
+2. The tool "PS1 game loader" (loader/ in the repository)
+
+   - Its scripts (the .js files, the systemd units) and the test program Pad Test (games/Pad_Test.exe; its source
+     is padtest/) were written for this project and are under the MIT licence: loader/LICENSE.
+   - ps1-core, the emulator, is a different matter. It is PCSX-ReARMed built as one program together with a small
+     frontend of this project's (core/ps1_core.c), and it is passed on under the GNU General Public License,
+     version 3 or (at your option) any later version: loader/COPYING.GPL-3. That is the licence the parts below
+     allow together:
+
+       PCSX-ReARMed (https://github.com/libretro/pcsx_rearmed, commit 73926073), with PCSX, PCSX-df and
+       PCSX-Reloaded before it, and its plugins (the sound chip of P.E.Op.S. / dfsound, the graphics chip
+       "gpu_neon" by Exophase)                          GPL-2.0-or-later        loader/COPYING.GPL-2
+       lightrec, the recompiler, by Paul Cercueil       LGPL-2.1-or-later       loader/COPYING.LGPL-2.1
+       GNU lightning, which writes the machine code     LGPL-3.0-or-later       loader/COPYING.LGPL-3
+       libchdr                                          BSD-3-Clause            loader/LICENSE.libchdr
+       with the LZMA SDK (public domain), Zstandard (BSD-3-Clause) and miniz (MIT) inside libchdr; TLSF
+       (BSD-3-Clause) inside lightrec; libretro-common (MIT); and musl, the C library it is linked with (MIT).
+       Their notices are in their source files.
+
+     The complete source of that program is this repository at the commit the binary was built from: core/ (the
+     frontend and the script that builds it, core/build.js) and the submodule vendor/pcsx_rearmed (PCSX-ReARMed
+     and everything it carries, unchanged). "node core/build.js" builds the same file with zig 0.14.1.
+   - ps1-usbpipe (reads a USB gamepad) and ps1-sound (plays sound) are this project's own programs (MIT; their
+     source is loader/src/). ps1-sound contains github.com/ebitengine/purego (Apache-2.0: loader/LICENSE.purego).
+
+No game and no PlayStation BIOS is in this repository or in any package made from it. The emulator plays without
+a BIOS (PCSX-ReARMed has a replacement of its own built in); a BIOS file is the owner's to supply, from a
+console of their own, as the games are.
+
+"PlayStation" and "PS one" are trademarks of Sony Interactive Entertainment Inc. This project is not affiliated
+with Sony, with BMW, or with the PCSX-ReARMed authors.

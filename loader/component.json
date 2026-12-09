@@ -1,0 +1,70 @@
+{
+  "id": "clucraft-ps1-loader",
+  "kind": "tool",
+  "version": "0.1.0",
+  "license": "GPL-3.0-or-later",
+  "title": "PS1 game loader",
+  "description": "For the app PS1: keeps your own PlayStation games, and runs the emulator (PCSX-ReARMed) natively on the head unit while a game is played - the app shows its picture. Send games from a phone, as a .zip, .chd or .pbp, or a .cue with its .bin files (a .zip is unpacked on the way): \"Add games from a phone\" in the app shows a QR code; the phone, on the same Wi-Fi as the car (the home Wi-Fi or phone hotspot the car has joined; or the car's own, with wireless CarPlay or its hotspot), opens a page and picks the files. Or put them on a USB stick in a folder \"ps1\": they are played from the stick. No game and no BIOS is included. The page's port is open in the head unit's firewall only while that screen is up, and on a Wi-Fi the car has joined only while the app's setting for it is on. The page and the emulator run as nobody, never as root, and write only into this tool's own library folder (games, memory cards, saved states); expect removing the tool to remove that folder too. Also reads a USB gamepad (an Xbox pad on a cable) for the app, and plays a game's sound into the head unit's sound mixer (the app asks the head unit for the speakers). Starts when the app asks, never at boot. Restart the head unit once after installing it.",
+  "requires": {
+    "mgu-deploy": "0.7.0"
+  },
+  "optional": true,
+  "uninstallable": true,
+  "mguHmi": [
+    "ID7"
+  ],
+  "files": [
+    { "path": "service.js", "from": "service.js", "mode": "0644" },
+    { "path": "page.js", "from": "page.js", "mode": "0644" },
+    { "path": "games.js", "from": "games.js", "mode": "0644" },
+    { "path": "unzip.js", "from": "unzip.js", "mode": "0644" },
+    { "path": "core.js", "from": "core.js", "mode": "0644" },
+    { "path": "ps1-core", "from": "ps1-core", "mode": "0755" },
+    { "path": "games/Pad_Test.exe", "from": "games/Pad_Test.exe", "mode": "0644" },
+    { "path": "nft.js", "from": "nft.js", "mode": "0644" },
+    { "path": "sockgroup.js", "from": "sockgroup.js", "mode": "0644" },
+    { "path": "pad.js", "from": "pad.js", "mode": "0644" },
+    { "path": "ps1-usbpipe", "from": "ps1-usbpipe", "mode": "0755" },
+    { "path": "sound.js", "from": "sound.js", "mode": "0644" },
+    { "path": "ps1-sound", "from": "ps1-sound", "mode": "0755" },
+    { "path": "check.js", "from": "check.js", "mode": "0644" },
+    { "path": "cleanup.js", "from": "cleanup.js", "mode": "0644" },
+    { "path": "LICENSE", "from": "LICENSE", "mode": "0644" },
+    { "path": "LICENSE.purego", "from": "LICENSE.purego", "mode": "0644" },
+    { "path": "NOTICE", "from": "NOTICE", "mode": "0644" },
+    { "path": "COPYING.GPL-3", "from": "COPYING.GPL-3", "mode": "0644" },
+    { "path": "COPYING.GPL-2", "from": "COPYING.GPL-2", "mode": "0644" },
+    { "path": "COPYING.LGPL-3", "from": "COPYING.LGPL-3", "mode": "0644" },
+    { "path": "COPYING.LGPL-2.1", "from": "COPYING.LGPL-2.1", "mode": "0644" },
+    { "path": "LICENSE.libchdr", "from": "LICENSE.libchdr", "mode": "0644" },
+    { "path": "README.md", "from": "README.md", "mode": "0644" }
+  ],
+  "check": [
+    "check.js"
+  ],
+  "deactivate": [
+    "node",
+    "cleanup.js"
+  ],
+  "crashNames": [
+    "ps1-core",
+    "ps1-usbpipe",
+    "ps1-sound"
+  ],
+  "units": [
+    { "name": "clucraft-ps1-loader.socket", "from": "systemd/clucraft-ps1-loader.socket" },
+    { "name": "clucraft-ps1-loader.service", "from": "systemd/clucraft-ps1-loader.service" }
+  ],
+  "enable": [
+    { "unit": "clucraft-ps1-loader.socket", "target": "sockets.target" }
+  ],
+  "recmgr": [
+    "clucraft-ps1-loader"
+  ],
+  "restart": [
+    "clucraft-ps1-loader.service"
+  ],
+  "versionFiles": [
+    "service.js"
+  ]
+}

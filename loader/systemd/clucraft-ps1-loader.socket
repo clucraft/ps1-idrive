@@ -1,0 +1,19 @@
+# Part of ps1-idrive (MIT): the PS1 game loader
+[Unit]
+Description=PS1 game loader: where the PS1 app asks for its phone page
+# (sockgroup.js below is in /var/opt, and looks for the PS1 app there)
+RequiresMountsFor=/var/opt
+
+[Socket]
+# A connection from the PS1 app starts clucraft-ps1-loader.service; nothing of the loader runs before that,
+# at boot included. systemd makes the socket root's alone; sockgroup.js then opens it to the PS1 app's own
+# group (0660), and to no other app. The file goes when the socket stops (an uninstall).
+ListenStream=/run/clucraft-ps1-loader.sock
+SocketMode=0600
+RemoveOnStop=yes
+ExecStartPost=-/bin/sh -c 'ulimit -c 1; exec /usr/bin/node /var/opt/clucraft-ps1-loader/current/sockgroup.js'
+# (no core file from that command: the head unit restarts for a crash of a program it does not know)
+LimitCORE=1
+
+[Install]
+WantedBy=sockets.target

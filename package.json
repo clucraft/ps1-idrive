@@ -1,0 +1,20 @@
+{
+  "name": "ps1-idrive",
+  "version": "0.1.0",
+  "description": "PlayStation games on the BMW iDrive 7 (MGU) head unit: an app on the idrive7-apps kit, and a loader tool that keeps the games and runs the emulator (PCSX-ReARMed) natively.",
+  "private": true,
+  "license": "SEE LICENSE IN NOTICE",
+  "scripts": {
+    "setup": "node tools/setup.js",
+    "emu": "node tools/emu.js",
+    "test": "node test/run.js",
+    "test:node8": "node tools/node8.js test/run.js",
+    "build:car": "node tools/build-car.js",
+    "build:store": "node tools/build-store.js",
+    "build:core": "node core/build.js",
+    "build:padtest": "node tools/build-padtest.js",
+    "build:usbpipe": "node tools/build-usbpipe.js",
+    "build:sound": "node tools/build-sound.js",
+    "licenses": "node tools/licenses.js"
+  }
+}

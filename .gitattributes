@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.png binary
+*.tgz binary
+*.exe binary
+loader/ps1-core binary
+loader/ps1-usbpipe binary
+loader/ps1-sound binary
+*.patch text eol=lf
+*.sh text eol=lf

@@ -1,0 +1,40 @@
+# Part of ps1-idrive (MIT): the PS1 game loader
+[Unit]
+Description=PS1 game loader: keeps the PS1 app's games, runs the PlayStation emulator for it, takes games from a phone
+RequiresMountsFor=/var/opt
+# Started by the PS1 app's connection to the socket, never at boot; it ends by itself two minutes after the
+# app is gone. No unit of the head unit waits for it or is ordered after it.
+Requires=clucraft-ps1-loader.socket
+After=clucraft-ps1-loader.socket
+StartLimitIntervalSec=600
+StartLimitBurst=10
+
+[Service]
+# root, for these things: the page's port in the firewall (nft) while the page is open, and starting its helpers
+# as lesser users - the page (page.js) and the emulator (ps1-core) as nobody, the program that reads a USB gamepad
+# (ps1-usbpipe) as the PS1 app's user, the program that plays sound (ps1-sound) as nobody in the sound devices'
+# group. Nothing that listens on the Wi-Fi, reads a game or runs one is root.
+Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/usr/bin/node /var/opt/clucraft-ps1-loader/current/service.js
+# however it ended (stopped, crashed, killed): the firewall as it was
+ExecStopPost=-/usr/bin/node /var/opt/clucraft-ps1-loader/current/cleanup.js
+Restart=on-failure
+RestartSec=10
+# A stop goes to the service alone first: it has the emulator write the memory card and where the game was left
+# (a few seconds at most). Whatever is left after that is killed.
+KillMode=mixed
+TimeoutStopSec=10
+# The HMI, CarPlay and the phone come first.
+Nice=10
+IOSchedulingClass=idle
+# The emulator is one busy thread and one that draws; with the page, the sound and the gamepad beside them, two of
+# the head unit's four cores at most.
+CPUQuota=200%
+# The emulator needs about 100 MB with a disc open; a game on its way from a phone goes to the disk, not to memory.
+MemoryLimit=384M
+TasksMax=64
+# no core file goes to the head unit's crash handler, so a crash here ends the game or restarts this service and
+# nothing else (the emulator also refuses to dump one, and its name is on the handler's list: component.json)
+LimitCORE=1
+StandardOutput=journal
+StandardError=journal
