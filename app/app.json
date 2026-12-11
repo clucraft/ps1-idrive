@@ -1,8 +1,8 @@
 {
   "id": "clucraft_ps1",
   "title": "PS1",
-  "description": "PlayStation games on the iDrive (the PCSX-ReARMed emulator, which the PS1 game loader runs: install both). Comes with one small test program, Pad Test. Your own games - a .zip of one, a .chd or .pbp, or a .cue with its .bin files - come from a phone (Add games shows a code to scan) or from a folder \"ps1\" on a USB stick. Played with an Xbox pad or a PS5 pad (DualSense) on a cable, both sticks and the triggers included; the iDrive controller steers the menus and is enough for a slow game. A short main menu; the list of games, Add games and the settings as tabs on one drawn screen; the game as high as the screen and as wide as a setting says, from a TV's shape up to the whole screen; BACK returns to the menu, and the game carries on later where it was left. Memory cards are kept, one a game. Sound on the car's speakers (it takes the place of the radio while a game runs; a setting switches it off)",
-  "version": "0.1.1",
+  "description": "PlayStation games on the iDrive (the PCSX-ReARMed emulator, which the PS1 game loader runs: install both). Comes with one small test program, Pad Test. Your own games - a .zip of one, a .chd or .pbp, or a .cue with its .bin files - come from a phone (Add games shows a code to scan) or from a folder \"ps1\" on a USB stick. Played with an Xbox pad or a PS5 pad (DualSense) on a cable, both sticks and the triggers included; the iDrive controller steers the menus and is enough for a slow game. The games are a shelf of cards with their covers: the phone's page finds a game's box art by its name or takes a picture you pick, and a .png named like its game on the USB stick is a cover too (needs the PS1 game loader 0.2.0). A short main menu; the games, Add games and the settings as tabs on one drawn screen; the game as high as the screen and as wide as a setting says, from a TV's shape up to the whole screen; BACK returns to the menu, and the game carries on later where it was left. Memory cards are kept, one a game. Sound on the car's speakers (it takes the place of the radio while a game runs; a setting switches it off)",
+  "version": "0.2.0",
   "vendor": "clucraft",
   "loggingId": "OACB",
   "maxDiskUsage": 16777216,
@@ -63,18 +63,21 @@
   "settings": [
     {
       "key": "parkedOnly",
+      "group": "Play",
       "label": "Parked only (pauses while driving)",
       "type": "bool",
       "default": true
     },
     {
       "key": "resume",
+      "group": "Play",
       "label": "Carry on where the game was left",
       "type": "bool",
       "default": true
     },
     {
       "key": "width",
+      "group": "Picture",
       "label": "Picture width",
       "type": "choice",
       "default": "tv",
@@ -87,12 +90,14 @@
     },
     {
       "key": "pad",
+      "group": "Controls",
       "label": "USB gamepad (Xbox or PS5 pad on a cable)",
       "type": "bool",
       "default": true
     },
     {
       "key": "padKind",
+      "group": "Controls",
       "label": "The game's pad",
       "type": "choice",
       "default": "dualshock",
@@ -103,6 +108,7 @@
     },
     {
       "key": "press",
+      "group": "Controls",
       "label": "Controller press",
       "type": "choice",
       "default": "cross",
@@ -110,6 +116,7 @@
     },
     {
       "key": "turnR",
+      "group": "Controls",
       "label": "Controller turn right",
       "type": "choice",
       "default": "circle",
@@ -117,6 +124,7 @@
     },
     {
       "key": "turnL",
+      "group": "Controls",
       "label": "Controller turn left",
       "type": "choice",
       "default": "start",
@@ -124,18 +132,21 @@
     },
     {
       "key": "touch",
+      "group": "Controls",
       "label": "Touch buttons beside the picture",
       "type": "bool",
       "default": true
     },
     {
       "key": "sound",
+      "group": "Sound",
       "label": "Sound on the car's speakers (in place of the radio)",
       "type": "bool",
       "default": true
     },
     {
       "key": "skip",
+      "group": "Emulator",
       "label": "When the game is too slow",
       "type": "choice",
       "default": "auto",
@@ -146,6 +157,7 @@
     },
     {
       "key": "hires",
+      "group": "Picture",
       "label": "High-resolution pictures (some games' menus)",
       "type": "choice",
       "default": "full",
@@ -156,18 +168,21 @@
     },
     {
       "key": "dither",
+      "group": "Picture",
       "label": "The console's dither pattern",
       "type": "bool",
       "default": true
     },
     {
       "key": "sharp",
+      "group": "Picture",
       "label": "3D drawn twice as fine (much slower; next start)",
       "type": "bool",
       "default": false
     },
     {
       "key": "threads",
+      "group": "Emulator",
       "label": "Second processor core for drawing",
       "type": "choice",
       "default": "auto",
@@ -179,6 +194,7 @@
     },
     {
       "key": "bios",
+      "group": "Emulator",
       "label": "Console BIOS (next start)",
       "type": "choice",
       "default": "auto",
@@ -189,6 +205,7 @@
     },
     {
       "key": "cpu",
+      "group": "Emulator",
       "label": "Processor emulation (next start)",
       "type": "choice",
       "default": "fast",
@@ -199,7 +216,15 @@
     },
     {
       "key": "joinedWifi",
+      "group": "Games",
       "label": "Add games over the Wi-Fi the car is on (home, phone hotspot)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "covers",
+      "group": "Games",
+      "label": "Game covers (off: a tile for every game)",
       "type": "bool",
       "default": true
     }

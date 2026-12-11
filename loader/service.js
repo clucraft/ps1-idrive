@@ -8,12 +8,19 @@
  *
  * This service runs as root for these things only: the rule for the page's port in the firewall while the page
  * is open (nft.js), and starting its helpers as somebody lesser - the page (page.js) and the emulator as
- * "nobody", who owns the library; the program that reads a USB gamepad as the PS1 app's user; the program that
- * plays sound as nobody in the sound devices' group. Nothing that listens on the Wi-Fi, reads a game or runs
+ * "nobody", who owns the library, and the one that reads a game's cover for the app (pictures.js) as nobody too;
+ * the program that reads a USB gamepad as the PS1 app's user; the program that plays sound as nobody in the sound
+ * devices' group. Nothing that listens on the Wi-Fi, reads a game or runs
  * one is root.
  *
  *   {"cmd":"games"}    -> {"ok":true,"games":[{"id","name","where":"car"|"usb"|"own","stick","discs","size",
- *                         "state":true|false,"card":true|false}],"bios":["..."],"free":<bytes or -1>,"core":true}
+ *                         "state":true|false,"card":true|false,"cover":true|false,"art":true|false}],
+ *                         "bios":["..."],"free":<bytes or -1>,"core":true}
+ *                         (cover: the game has a cover in the library, as small as the app shows it; art: it has
+ *                         none, but brought a picture of its own on its USB stick, which may be bigger)
+ *   {"cmd":"cover","id":"..."}    -> {"ok":true,"id":"...","art":true|false,"png":"<the picture's bytes, base64>"},
+ *                         or {"ok":false,"id":"...","error":"..."}: a game's cover, or else the picture it brought.
+ *                         Read by a helper that is "nobody" (pictures.js), not by this service.
  *   {"cmd":"forget","id":"..."}   the place a game was left at is forgotten (its memory card stays)
  *   {"cmd":"play","id":"...","resume":true,"vars":{"pcsx_rearmed_...":"..."}}
  *                      -> {"ok":true,"play":{"id","name","resume"}} and from then on that connection is the
@@ -27,7 +34,9 @@
  *   {"cmd":"status"}   -> {"ok":true,"version":"...","app":true,"page":{...}}
  *   {"cmd":"open"}     -> the same, with the page open: {"open":true,"url":"http://172.16.222.97:8495/<token>/",
  *                         "urls":[...],"nets":[{"kind":"car","name":"wlan_bridge","url":"..."}],"until":<ms>,
- *                         "firewall":"...","saved":[{"name","size","replaced"}],"note":"..."}
+ *                         "firewall":"...","saved":[{"name","size","replaced","removed","refused","cover"}],"note":"..."}
+ *                         (cover: true once the game's cover came from the phone too, false when the phone found
+ *                         none for its name; "coverOnly": the line is about a cover alone, of a game sent before)
  *                         and {"event":"page","page":{...}} to that connection whenever the page changes
  *   {"cmd":"open","joined":true}   the same, on a Wi-Fi the head unit has joined too (a home network, a
  *                         phone's hotspot: kind "joined"), which is then the first of "nets" and the "url".
@@ -71,12 +80,13 @@ const path = require('path');
 const crypto = require('crypto');
 const { fork, spawn, execFile } = require('child_process');
 const games = require('./games');
+const covers = require('./covers');
 const firewall = require('./nft');
 const pads = require('./pad');
 const sounds = require('./sound');
 const core = require('./core');
 
-const VERSION = '0.1.1';
+const VERSION = '0.2.0';
 const PAD_STATE_MS = 4;             // the sticks are told at most this often
 const CORE_LINES = 150;             // lines of the emulator's own talk that go to the log, a game
 const VAR_KEY = /^pcsx_rearmed_[a-z0-9_]{1,48}$/, VAR_VALUE = /^[A-Za-z0-9 ._+()%-]{1,40}$/;
@@ -87,6 +97,8 @@ const PAGE_MINUTES = 15;
 const REFRESH_MS = 5000;            // the car Wi-Fi's addresses and the firewall rules are looked at this often
 const IDLE_MS = 2 * 60 * 1000;
 const KEPT = 30;                    // games named in the page's status
+const PICTURE_MS = 5000;            // a game's picture is read within this, or there is none
+const PICTURES_IDLE_MS = 60000;     // the helper that reads them goes this long after the last one
 const PAD_SCAN_MS = 2000;           // a gamepad plugged in while the app asks is found within this
 const PAD_SHORT_MS = 3000;          // a gamepad's helper that ends sooner than this did not work...
 const PAD_TRIES = 5;                // ...and after this many in a row it is not started again for this game
@@ -220,6 +232,15 @@ function createService(opts) {
                 mine.saved = mine.saved.concat([{ name: String(m.name || '').slice(0, 80), size: Number(m.size) || 0, files: m.files | 0, bios: !!m.bios, replaced: !!m.replaced, removed: m.event === 'removed', refused: m.event === 'refused' ? String(m.why || 'not taken').slice(0, 120) : null }]).slice(-KEPT);
                 log(m.event === 'saved' ? 'saved ' + m.name + ' (' + m.size + ' bytes)' : m.event === 'removed' ? 'removed ' + m.name : 'refused ' + m.name + ': ' + m.why);
                 changed();
+            } else if (m.event === 'cover') {
+                // a game's cover came after it, or the phone found none: said with the game, when that is still in the list
+                lastUse = Date.now();
+                mine.until = Date.now() + o.pageMinutes * 60000;
+                const name = String(m.name || '').slice(0, 80), found = m.found === true;
+                const of = mine.saved.filter((g) => g.name === name && !g.removed && !g.refused && !g.bios).pop();
+                if (of) of.cover = found; else mine.saved = mine.saved.concat([{ name, size: 0, files: 0, bios: false, replaced: false, removed: false, refused: null, coverOnly: true, cover: found }]).slice(-KEPT);
+                log(found ? 'the cover of ' + name + ' saved' : 'no cover found for ' + name);
+                changed();
             } else if (m.event === 'listening') {
                 if (m.error) log('the page cannot listen on ' + m.error);
             } else if (m.event === 'strangers') closePage('too many requests without the code');
@@ -342,9 +363,10 @@ function createService(opts) {
     function gameList() {
         let list = [], bios = [];
         try {
+            const seen = new Map();
             list = games.list(where()).map((g) => {
-                const s = games.saves(o.library, g);
-                return { id: g.id, name: g.name, where: g.where, stick: g.stick || null, discs: g.discs, size: g.size, state: s.state > 0, card: s.card > 0 };
+                const s = games.saves(o.library, g), pic = covers.find(o.library, g, seen);
+                return { id: g.id, name: g.name, where: g.where, stick: g.stick || null, discs: g.discs, size: g.size, state: s.state > 0, card: s.card > 0, cover: !!pic.cover, art: !pic.cover && !!pic.art };
             });
             bios = games.biosList(o.library).map((f) => f.name);
         } catch (e) { log('games: ' + e.message); return { ok: false, error: 'The games cannot be listed: ' + (e.code || e.message) }; }
@@ -353,6 +375,53 @@ function createService(opts) {
         // (check: null while the emulator is still being asked; else what it said, "failed: ..." when it does not run here)
         return { ok: true, games: list, bios, free: room.free < 0 ? -1 : Math.max(0, room.free - games.RESERVE), core: core.present(),
             check: coreCheck && coreCheck.ok !== null ? (coreCheck.ok ? '' : 'failed: ') + coreCheck.says : null };
+    }
+
+    /* ---------- a game's picture, for the app: read by a helper that is "nobody" (pictures.js) ---------- */
+    let pictures = null;             // { child, waiting: Map(n -> done), n, timer }
+    function picturesOff() {
+        if (!pictures) return;
+        const was = pictures;
+        pictures = null;
+        clearTimeout(was.timer);
+        was.waiting.forEach((done) => done(null));
+        try { was.child.kill(); } catch (e) { /* gone */ }
+    }
+    /** done(the file's bytes in base64, or null) */
+    function picture(file, max, done) {
+        if (!pictures) {
+            let child, as;
+            try {
+                as = lesser();
+                child = fork(path.join(__dirname, 'pictures.js'), [], Object.assign({ env: { PATH: process.env.PATH || '/usr/bin:/bin' }, stdio: ['ignore', 'inherit', 'inherit', 'ipc'], execArgv: [] }, as || {}));
+            } catch (e) { log('covers: the reader did not start: ' + (e.code || e.message)); return done(null); }
+            const mine = pictures = { child, waiting: new Map(), n: 0, timer: null };
+            child.on('message', (m) => { const cb = m && mine.waiting.get(m.n); if (!cb) return; mine.waiting.delete(m.n); cb(typeof m.png === 'string' ? m.png : null); });
+            child.on('error', (e) => { log('covers: the reader: ' + e.message); if (pictures === mine) picturesOff(); });
+            child.on('exit', () => { if (pictures === mine) picturesOff(); });
+        }
+        const mine = pictures, n = ++mine.n;
+        let over = false;
+        const end = (png) => { if (over) return; over = true; clearTimeout(t); mine.waiting.delete(n); done(png); };
+        const t = setTimeout(() => end(null), PICTURE_MS);
+        mine.waiting.set(n, end);
+        clearTimeout(mine.timer);
+        mine.timer = setTimeout(() => { if (pictures === mine) picturesOff(); }, PICTURES_IDLE_MS);
+        try { mine.child.send({ n, file, max }); } catch (e) { end(null); }
+    }
+    /** the app asks for a game's cover: its own in the library, or else the picture it brought on its stick */
+    function coverFor(c, id) {
+        const no = (why) => say(c, { ok: false, id, error: why });
+        let pic = null;
+        try {
+            const g = games.list(where()).filter((q) => q.id === id)[0];
+            if (!g) return no('That game is no longer there');
+            pic = covers.find(o.library, g);
+        } catch (e) { return no('The games cannot be listed: ' + (e.code || e.message)); }
+        const file = pic.cover || pic.art;
+        if (!file) return no('no cover');
+        lastUse = Date.now();
+        return picture(file, pic.cover ? covers.MAX_COVER : covers.MAX_ART, (png) => (png ? say(c, { ok: true, id, art: !pic.cover, png }) : no('its cover cannot be read')));
     }
 
     function endGame(why) {
@@ -493,6 +562,7 @@ function createService(opts) {
         }
         if (m.cmd === 'sound') return say(c, soundOn(c, m.rate));
         if (m.cmd === 'games') return say(c, gameList());
+        if (m.cmd === 'cover') return coverFor(c, String(m.id || '').slice(0, 400));
         if (m.cmd === 'forget') return say(c, { ok: true, forgotten: games.forget(where(), String(m.id || '')) });
         if (m.cmd === 'play') return play(c, m);
         say(c, { ok: false, error: 'unknown: ' + m.cmd.slice(0, 20) });
@@ -536,6 +606,7 @@ function createService(opts) {
         closePage('the service ends');
         padOff('the service ends');
         soundOff('the service ends');
+        picturesOff();
         const running = game && game.child;
         endGame('the service ends');
         connections.forEach((c) => c.destroy());

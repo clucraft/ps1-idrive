@@ -2,7 +2,8 @@
 
 // PS1 app and PS1 game loader: the packets between the app and the emulator (corelink.js), how big the picture is
 // drawn (picture.js), the Xbox pad as the PlayStation's (pad.js), the iDrive controller (controls.js), the tabs of
-// the game's screen (tabs.js), the QR code (qr.js); the loader's games (games.js: its library, USB sticks, what it
+// the game's screen (tabs.js: the shelf of games, the settings), the games' covers (png.js, covers.js, cards.js; the
+// loader keeps them: loader/covers.js, pictures.js), the page "Add games" (addpage.js), the QR code (qr.js); the loader's games (games.js: its library, USB sticks, what it
 // takes and refuses), zips (unzip.js), the page a phone sends games through, and the service from the app's
 // request to a game running: with a stand-in for the emulator (test/fake-core.js), for the head unit's firewall
 // program (test/fake-nft.js), for the program that reads a gamepad (test/fake-usbpipe.js) and the one that plays
@@ -29,13 +30,17 @@ const picture = require(path.join(ROOT, 'app/picture'));
 const { Pad, XPAD, toPs1, stick, wantsOut, TRIGGER, REST } = require(path.join(ROOT, 'app/pad'));
 const { Controls, TAP, GAP } = require(path.join(ROOT, 'app/controls'));
 const { Tabs } = require(path.join(ROOT, 'app/tabs'));
+const png = require(path.join(ROOT, 'app/png'));
+const { Covers, fit, well, SIDE, SLOTS, FIRST } = require(path.join(ROOT, 'app/covers'));
+const { cards } = require(path.join(ROOT, 'app/cards'));
+const addpage = require(path.join(ROOT, 'app/addpage'));
 const { qr } = require(path.join(ROOT, 'app/qr'));
 const { Phone } = require(path.join(ROOT, 'app/phone'));
 const { Library, ask } = require(path.join(ROOT, 'app/library'));
 const { Game } = require(path.join(ROOT, 'app/game'));
 const { Sound } = require(path.join(ROOT, 'app/sound'));
 const { unpack } = require(path.join(ROOT, 'tools/tar'));
-const loader = { games: require(path.join(ROOT, 'loader/games')), nft: require(path.join(ROOT, 'loader/nft')), service: require(path.join(ROOT, 'loader/service')),
+const loader = { games: require(path.join(ROOT, 'loader/games')), covers: require(path.join(ROOT, 'loader/covers')), pictures: require(path.join(ROOT, 'loader/pictures')), nft: require(path.join(ROOT, 'loader/nft')), service: require(path.join(ROOT, 'loader/service')),
     pad: require(path.join(ROOT, 'loader/pad')), page: require(path.join(ROOT, 'loader/page')), sound: require(path.join(ROOT, 'loader/sound')),
     unzip: require(path.join(ROOT, 'loader/unzip')), core: require(path.join(ROOT, 'loader/core')) };
 
@@ -238,7 +243,8 @@ const zipOf = (files) => {
         c.raw(ctlMsg(0, 0, 11));
         ['BTN_START', 'BTN_CIRCLE', 'BTN_CROSS', 'BTN_SELECT'].forEach((b) => c.bar(b));
         c.raw(ctlMsg(1, 0, 11));
-        assert.deepStrictEqual(nav, ['{"turn":2}', '{"push":"S"}', '{"turn":-1}', '{"push":"N"}', '{"push":"S"}', '{"press":true}', '{"tab":1}', '{"press":true}']);
+        // (the four touch buttons as they lie on the screen: the next tab, a step back, a step on, the press)
+        assert.deepStrictEqual(nav, ['{"turn":2}', '{"push":"S"}', '{"turn":-1}', '{"tab":1}', '{"step":-1}', '{"step":1}', '{"press":true}', '{"press":true}']);
         c.setExternal(PAD.CROSS);
         c.enable(true);                                 // (that press, and the gamepad's A, chose a game)
         assert.strictEqual(c.mask(), 0, 'the choosing press reached the game');
@@ -250,56 +256,438 @@ const zipOf = (files) => {
         assert.strictEqual(nav.length, 8, 'the tabs were steered while a game ran');
     });
 
-    /* ---------- the tabs ---------- */
-    const recorder = () => { const calls = []; const f = (n, w) => function () { calls.push([n].concat(Array.prototype.slice.call(arguments))); return w; };
-        return { calls, text: f('text', 120), textWidth: f('textWidth', 120), roundRect: f('roundRect'), strokeRoundRect: f('strokeRoundRect'), fillRect: f('fillRect'), circle: f('circle') }; };
-    await check('tabs: the games under the one played last; a press plays one where it was left, "Start over" beside it from its beginning, a third button changes the disc', () => {
-        const g1 = { id: 'car/A', title: 'Alpha', note: 'in the car', state: true }, g2 = { id: 'car/B', title: 'Beta', note: 'USB stick, 2 discs' };
-        const played = [], extra = [];
-        let discs = null;
-        const tabs = new Tabs({ games: () => [g1, g2], current: () => g2, onPlay: (g, fresh) => played.push(g.id + (fresh ? ' fresh' : '')), extra: (g) => (g === g2 ? discs : null), onExtra: (g) => extra.push(g.id), empty: () => ['No games yet', 'why'] });
-        tabs.open('games');
-        assert.deepStrictEqual(tabs.rows().map((r) => r.game.id + (r.last ? ' last' : '')), ['car/B last', 'car/A', 'car/B']);
-        tabs.input({ press: true });
-        tabs.input({ turn: 1 }); tabs.input({ push: 'E' }); tabs.input({ press: true });
-        tabs.input({ push: 'E' }); tabs.input({ push: 'E' }); tabs.input({ press: true });
-        assert.deepStrictEqual(played, ['car/B', 'car/A fresh', 'car/A fresh'], 'without a third button the focus stops at "Start over"');
-        discs = 'Disc 1 of 2';
-        tabs.input({ push: 'N' }); tabs.input({ push: 'E' }); tabs.input({ push: 'E' }); tabs.input({ press: true }); tabs.input({ press: true });
-        assert.deepStrictEqual([extra, tabs.sub], [['car/B', 'car/B'], 2], 'the third button, and the focus stays on it');
-        const r = recorder();
-        tabs.draw(r, 100, 0, 1, 500, { notice: 'a notice' });
-        const texts = r.calls.filter((c) => c[0] === 'text').map((c) => c[1]);
-        ['Games', 'Add games', 'Settings', 'Alpha', 'Beta', 'Disc 1 of 2', 'Start over', 'Continue', 'in the car', 'a notice'].forEach((t) => assert(texts.indexOf(t) >= 0, '"' + t + '" is not drawn: ' + texts.join(' | ')));
+    /* ---------- the tabs of the game's screen (tabs.js) ---------- */
+    // (a stand-in for the kit's Recorder: what was written, and which pictures were drawn where)
+    const paper = () => {
+        const said = [], images = [];
+        const r = { said, images, text(t, x, y, size) { said.push(String(t)); return String(t).length * size * 0.5; }, textWidth: (t, size) => String(t).length * size * 0.5,
+            image(id, x, y, w, h) { images.push([id, x, y, w, h]); return r; } };
+        ['roundRect', 'strokeRoundRect', 'fillRect', 'circle', 'line', 'arc', 'fill'].forEach((k) => { r[k] = () => r; });
+        return r;
+    };
+    {
+        const kept = (schema) => {
+            const v = {};
+            schema.forEach((q) => { v[q.key] = q.default; });
+            return { schema, v, get: (k) => v[k], set: (k, x) => { v[k] = x; }, shown: (q) => !q.hidden, display: (k) => { const q = schema.find((it) => it.key === k), o = (q.options || []).find((it) => it[0] === v[k]); return o ? o[1] : 'is ' + v[k]; } };
+        };
+        const games = 'Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel India Juliett Kilo Lima'.split(' ').map((t, i) => ({ id: 'g' + i, title: t }));
+        // (a card's buttons as an app gives them: one game has nothing to carry on from, one has a second disc)
+        const actions = (g, last) => (g.id === 'g2' ? [{ id: 'play', label: 'Play' }]
+            : [{ id: 'play', label: last ? 'Continue' : 'Play' }, { id: 'fresh', label: 'Start over' }].concat(g.id === 'g5' ? [{ id: 'disc', label: 'Disc 1 of 2', icon: 'disc', stay: true }] : []));
+        const about = (g, last) => ({ tag: last ? 'Played last' : 'A game', lines: ['kept ' + g.id, 'where ' + g.id], note: 'note ' + g.id });
+        await check('tabs: the games are a shelf of cards, the one played last first; the controller goes along them, a press plays the one in focus, a push down goes to its other buttons', () => {
+            const played = [];
+            let cur = games[3];
+            const tabs = new Tabs({ games: () => games, current: () => cur, settings: kept([]), actions, about, onAct: (g, id) => played.push([g.id, id]) });
+            tabs.open('games');
+            assert.deepStrictEqual(tabs.rows().map((q) => q.game.id + (q.last ? '*' : '')), ['g3*'].concat(games.map((g) => g.id)));
+            tabs.input({ press: true });
+            tabs.input({ turn: 2 }); tabs.input({ push: 'S' }); tabs.input({ press: true });
+            tabs.input({ press: true });                           // ("Start over" was for that one press)
+            tabs.input({ push: 'S' }); tabs.input({ push: 'E' }); tabs.input({ press: true });   // (and is left by moving on; pushed right is the next card)
+            tabs.input({ push: 'S' }); tabs.input({ push: 'S' }); tabs.input({ press: true });   // (that card has the one button)
+            tabs.input({ push: 'W' }); tabs.input({ step: 1 }); tabs.input({ step: 1 }); tabs.input({ step: 1 }); tabs.input({ step: 1 });    // (a touch button: a card on)
+            tabs.input({ push: 'S' }); tabs.input({ push: 'S' }); tabs.input({ push: 'S' }); tabs.input({ press: true });   // (its third and last button)
+            tabs.input({ press: true });                           // (which keeps the focus: the next press is the disc after)
+            tabs.input({ step: -1 }); tabs.input({ push: 'S' }); tabs.input({ push: 'N' }); tabs.input({ press: true });   // (down a button and up again: the first)
+            assert.deepStrictEqual(played, [['g3', 'play'], ['g1', 'fresh'], ['g1', 'play'], ['g2', 'play'], ['g2', 'play'], ['g5', 'disc'], ['g5', 'disc'], ['g4', 'play']]);
+            assert.strictEqual(tabs.zone, 'page');
+        });
+        await check('tabs: the card in focus is the wide one, with what is kept of its game and its buttons; as many more follow as the page is wide; a cover is drawn at its own size, a tile where there is none', () => {
+            let cur = games[3];
+            const asked = [], framed = [];
+            const tabs = new Tabs({ name: 'PS1', games: () => games, current: () => cur, settings: kept([]), actions, about, empty: ['Send them from a phone.'],
+                cover: (g) => { asked.push(g.id); return g.id === 'g1' ? 21 : 0; }, frame: () => framed.push(asked.length) });
+            tabs.open('games');
+            // iDrive 7's page: 1836 wide beside the head unit's own column, 588 high over the touch buttons
+            let r = paper();
+            tabs.draw(r, 84, 0, 1, 1836, 588, { status: '12 games', pad: 'Xbox pad' });
+            const titles = (q) => q.said.filter((t) => games.some((g) => g.title === t));
+            assert.deepStrictEqual(titles(r), ['Delta', 'Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo'], 'the card in focus, and the five that fit beside it (the last cut by the page\'s edge)');
+            ['PS1', 'Games', 'Add games', 'Settings', '12 games', 'Xbox pad', 'PLAYED LAST', 'kept g3', 'where g3', 'Continue', 'Start over', 'note g0', 'note g4', '1', 'of 13', 'A', 'L'].forEach((t) => assert(r.said.indexOf(t) >= 0, t + ' is not said: ' + r.said.join(' | ')));
+            ['note g5', 'Play', 'Foxtrot'].forEach((t) => assert(r.said.indexOf(t) < 0, t + ' is said'));
+            // the one cover there is: 256 screen pixels each way, 12 inside its card (the third: 40 + 520 + 20 + 300 from the page's edge)
+            assert.deepStrictEqual(r.images, [[21, 84 + 880 + 12, 102 + 12, 256, 256]]);
+            // every card on the page was asked for its cover, the one in focus first, then the next three and nothing before the first
+            assert.deepStrictEqual([framed, asked], [[0], ['g3', 'g0', 'g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7']]);
+            // twice as big, as where there is no renderer the page is shown smaller or bigger than it is laid out
+            r = paper();
+            tabs.draw(r, 0, 10, 2, 1836, 588, {});
+            assert.deepStrictEqual(r.images, [[21, 892 * 2, 10 + 114 * 2, 512, 512]]);
+            // further along: the cards before the one in focus are off the page; the last one stands alone
+            tabs.input({ turn: 6 });
+            r = paper();
+            tabs.draw(r, 84, 0, 1, 1836, 588, { notice: 'Parked only', pad: null });
+            assert.deepStrictEqual(titles(r), ['Foxtrot', 'Golf', 'Hotel', 'India', 'Juliett', 'Kilo']);
+            ['A GAME', 'Play', 'Start over', 'Disc 1 of 2', 'Parked only', 'No gamepad', '7', 'of 13'].forEach((t) => assert(r.said.indexOf(t) >= 0, t + ' is not said: ' + r.said.join(' | ')));
+            tabs.input({ turn: 100 });
+            r = paper();
+            tabs.draw(r, 84, 0, 1, 1836, 588, {});
+            assert.deepStrictEqual(titles(r), ['Lima']);
+            // a long name takes as many lines as the card has room for, and is cut after them
+            const long = [{ id: 'x', title: 'The Very Long Name Of A Game That Goes On And On Beyond Any Card' }];
+            const wide = new Tabs({ games: () => long, current: () => null, settings: kept([]) });
+            wide.open('games');
+            r = paper();
+            wide.draw(r, 0, 0, 1, 1836, 588, {});
+            const lines = r.said.filter((t) => /^The |Name|^Of |\.\.\.$/.test(t));
+            assert(lines.length === 3 && /\.\.\.$/.test(lines[2]) && lines.every((t) => t.length * 18 <= 212), 'its name is ' + JSON.stringify(lines));
+            // no game played yet, no games at all
+            cur = null;
+            assert.strictEqual(tabs.rows().length, games.length);
+            const none = new Tabs({ games: () => [], current: () => null, settings: kept([]), empty: ['Send them from a phone.'] });
+            none.open('games');
+            assert.strictEqual(none.zone, 'tabs', 'the focus on a page without cards');
+            r = paper();
+            none.draw(r, 0, 0, 1, 1836, 588, {});
+            assert(r.said.indexOf('No games yet') >= 0 && r.said.indexOf('Send them from a phone.') >= 0);
+            none.input({ press: true }); none.input({ push: 'S' }); none.input({ step: 1 }); none.input({ turn: 3 });
+            assert.deepStrictEqual([none.zone, none.name], ['tabs', 'settings']);
+            // an app that knows why there are none says so in its own words
+            let why = { title: 'This needs the game loader', lines: ['Install it.'] };
+            const told = new Tabs({ games: () => [], current: () => null, settings: kept([]), empty: () => why });
+            told.open('games');
+            r = paper(); told.draw(r, 0, 0, 1, 1836, 588, {});
+            assert(r.said.indexOf('This needs the game loader') >= 0 && r.said.indexOf('Install it.') >= 0 && r.said.indexOf('No games yet') < 0, r.said.join(' | '));
+            why = ['Send one.'];
+            r = paper(); told.draw(r, 0, 0, 1, 1836, 588, {});
+            assert(r.said.indexOf('No games yet') >= 0 && r.said.indexOf('Send one.') >= 0);
+        });
+        await check('tabs: up from a card\'s first button to the tabs, along them and down into a page; a gamepad\'s LB and RB go round them from anywhere', () => {
+            const opened = [], drawn = [];
+            const tabs = new Tabs({ games: () => games, current: () => null, settings: kept([{ key: 'a', label: 'A switch', type: 'bool', default: true }]), onTab: (n) => opened.push(n),
+                drawAdd: (r, x, y, k, w, h) => drawn.push([x, y, k, w, h]) });
+            tabs.open('games');
+            tabs.input({ push: 'S' }); tabs.input({ push: 'N' });
+            assert.deepStrictEqual([tabs.zone, tabs.at.games, tabs.act], ['page', 0, 0]);
+            tabs.input({ push: 'N' });
+            assert.strictEqual(tabs.zone, 'tabs');
+            tabs.input({ push: 'W' }); tabs.input({ turn: -3 });   // the first tab: no further
+            assert.deepStrictEqual([tabs.name, opened], ['games', []]);
+            tabs.input({ turn: 1 });
+            tabs.input({ press: true }); tabs.input({ push: 'S' }); tabs.input({ step: 1 });   // (the page of a phone's code has nothing to go to)
+            assert.deepStrictEqual([tabs.name, tabs.zone], ['add', 'tabs']);
+            tabs.draw(paper(), 100, 10, 2, 900, 500, {});
+            assert.deepStrictEqual(drawn, [[100, 10 + 76 * 2, 2, 900, 424]], 'the page of a phone\'s code goes under the tabs');
+            tabs.input({ push: 'E' }); tabs.input({ push: 'E' });
+            tabs.input({ step: 1 });                                // (a touch button goes into the page from the tabs)
+            assert.deepStrictEqual([tabs.name, tabs.zone, tabs.at.settings], ['settings', 'page', 0]);
+            tabs.input({ tab: 1 });
+            assert.deepStrictEqual([tabs.name, tabs.zone], ['games', 'page']);
+            tabs.input({ tab: -1 }); tabs.input({ tab: -1 });
+            assert.deepStrictEqual([tabs.name, tabs.zone], ['add', 'tabs'], 'nothing to go to on that page: the focus is on the tabs');
+            assert.deepStrictEqual(opened, ['add', 'settings', 'games', 'settings', 'add']);
+            const rev = tabs.rev;
+            tabs.input({ turn: 1 });
+            assert(tabs.rev > rev, 'what changed is not told (rev)');
+        });
+        await check('tabs: the settings by their groups, in two columns; a switch, or one value of several: a press goes on to the next, a push right or left as far as the last or first; hidden ones are no rows', () => {
+            const s = kept([{ key: 'parked', label: 'Parked only (pauses while driving)', group: 'Play', type: 'bool', default: true },
+                { key: 'turn', label: 'Turn left', group: 'Controls', type: 'choice', default: 'start', options: [['start', 'Start'], ['select', 'Select (the small one)'], ['none', 'Nothing']] },
+                { key: 'late', label: 'Named late', group: 'Play', type: 'bool', default: false },
+                { key: 'loose', label: 'In no group', type: 'bool', default: false },
+                { key: 'secret', label: 'Not shown', type: 'bool', default: false, hidden: true }]);
+            const tabs = new Tabs({ games: () => [], current: () => null, settings: s });
+            tabs.open('settings');
+            assert.deepStrictEqual(tabs.rows().map((q) => q.item.key), ['parked', 'late', 'turn', 'loose'], 'gone through as they are drawn: group by group');
+            assert.deepStrictEqual(tabs.help(), { title: 'Parked only', text: 'Pauses while driving' });
+            tabs.input({ press: true });
+            assert.strictEqual(s.v.parked, false);
+            tabs.input({ push: 'W' });
+            assert.strictEqual(s.v.parked, false, 'off, pushed left');
+            tabs.input({ push: 'E' });
+            assert.strictEqual(s.v.parked, true);
+            tabs.input({ turn: 1 }); tabs.input({ push: 'S' });
+            tabs.input({ push: 'W' });
+            assert.strictEqual(s.v.turn, 'start', 'the first value, pushed left');
+            tabs.input({ push: 'E' }); tabs.input({ push: 'E' }); tabs.input({ push: 'E' });
+            assert.strictEqual(s.v.turn, 'none');
+            tabs.input({ press: true });
+            assert.strictEqual(s.v.turn, 'start', 'a press goes round');
+            tabs.input({ press: true });
+            assert.strictEqual(s.v.turn, 'select');
+            assert.deepStrictEqual(tabs.help(), { title: 'Turn left', text: 'Select: the small one' });
+            const r = paper();
+            tabs.draw(r, 0, 0, 1, 1836, 588, {});
+            assert(['PLAY', 'CONTROLS', 'MORE', 'Parked only', 'On', 'Off', 'Turn left', 'Select', 'Named late', 'In no group'].every((t) => r.said.indexOf(t) >= 0) && r.said.indexOf('Not shown') < 0, r.said.join(' | '));
+            assert(r.said.indexOf('PLAY') < r.said.indexOf('Named late') && r.said.indexOf('Named late') < r.said.indexOf('CONTROLS'), 'a group\'s settings stand together');
+            // too many for the page: it moves up as far as the one in focus needs, and no row is drawn half
+            const many = kept(Array.from({ length: 40 }, (q, i) => ({ key: 'k' + i, label: 'Setting ' + i, group: 'Group ' + (i >> 2), type: 'bool', default: false })));
+            const long = new Tabs({ games: () => [], current: () => null, settings: many });
+            long.open('settings');
+            const seen = (q) => { const p = paper(); q.draw(p, 0, 0, 1, 1836, 588, {}); return p.said.filter((t) => /^Setting /.test(t)); };
+            assert(seen(long).indexOf('Setting 0') >= 0 && seen(long).indexOf('Setting 19') < 0);
+            long.input({ turn: 19 });
+            assert(seen(long).indexOf('Setting 19') >= 0 && seen(long).indexOf('Setting 0') < 0, seen(long).join(' | '));
+            long.input({ turn: 100 });
+            assert(seen(long).indexOf('Setting 39') >= 0);
+        });
+        await check('tabs: the four touch buttons under the page say what they do on it, and beside them what steers it; a setting in focus is told in words', () => {
+            const s = kept([{ key: 'sound', label: 'Sound (needs the loader)', group: 'Sound', type: 'bool', default: true }]);
+            const tabs = new Tabs({ games: () => games, current: () => games[0], settings: s, actions, about, words: { ok: 'Cross', tabs: 'L1 and R1', noPad: 'BACK: the menu. A game wants a gamepad' }, addHints: ['Covers come with the games'] });
+            const bar = [0, 1, 2, 3].map((i) => ({ x: 100 + i * 200, y: 606, w: 180, h: 104, lit: i === 3 }));
+            const told = (pad) => { const p = paper(); tabs.draw(paper(), 0, 0, 1, 1836, 588, { pad }); tabs.drawBar(p, bar, { x: 1000, y: 606, w: 900 }); return p.said; };
+            tabs.open('games');
+            assert.deepStrictEqual(told('Xbox pad'), ['TABS', 'PLAY', 'Turn: next game · Press: continue · Push down: start over', 'Gamepad: D-pad and Cross · L1 and R1 switch tabs']);
+            tabs.input({ push: 'S' });
+            assert.deepStrictEqual(told(null).slice(2), ['Push up or down: the card\'s buttons · Press: start over', 'BACK: the menu. A game wants a gamepad']);
+            assert.strictEqual(new Tabs({ games: () => games, current: () => null, settings: s }).hints().lines[1], 'BACK: the menu', 'an app that says nothing of its own');
+            tabs.input({ push: 'N' }); tabs.input({ push: 'N' });
+            assert(/another tab/.test(told(null)[2]), 'the focus on the tabs');
+            tabs.input({ tab: 1 });
+            assert.deepStrictEqual(told(null), ['TABS', 'OK', 'Covers come with the games']);
+            tabs.input({ tab: 1 }); tabs.input({ step: 1 });
+            assert.deepStrictEqual(told(null), ['TABS', 'OK', 'Sound', 'Needs the loader', 'Push left or right, or press, to change it']);
+            // without room for the words there are none, with little they are cut, and without the buttons the words alone
+            let p = paper();
+            tabs.drawBar(p, bar, null);
+            assert.deepStrictEqual(p.said, ['TABS', 'OK']);
+            p = paper();
+            tabs.drawBar(p, bar, { x: 1500, y: 606, w: 300 });
+            assert.deepStrictEqual(p.said.slice(2), ['Sound', 'Needs the loader', 'Push left or right, or p...']);
+            p = paper();
+            tabs.drawBar(p, [], { x: 40, y: 600, w: 900 });
+            assert.deepStrictEqual(p.said, ['Sound', 'Needs the loader', 'Push left or right, or press, to change it']);
+        });
+    }
+
+    /* ---------- the games' covers: a PNG into pixels (png.js), the pictures on the cards (covers.js), their words (cards.js) ---------- */
+    const soon = async (what, fn) => { for (let i = 0; i < 400; i++) { if (fn()) return; await new Promise((r) => setTimeout(r, 10)); } throw new Error('never: ' + what); };
+    /** bytes that look like nothing, the same at every run */
+    const noise = (n, seed) => { const b = Buffer.alloc(n); let v = seed || 1; for (let i = 0; i < n; i++) { v = (Math.imul(v, 1103515245) + 12345) >>> 0; b[i] = v >>> 16; } return b; };
+    /**
+     * A PNG as a picture program writes one: lines: its rows as they are before packing (the samples, bit for bit);
+     * o: { filters: [how each row is packed, 0..4, in turn], palette, clear (tRNS), interlace, says: [w, h] to claim, raw: in place of the rows }
+     */
+    const pngOf = (w, h, type, depth, lines, o) => {
+        o = o || {};
+        const bits = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[type] * depth, row = Math.ceil(w * bits / 8), step = Math.max(1, bits >> 3), raw = Buffer.alloc((row + 1) * h);
+        for (let y = 0; y < h && !o.raw; y++) {
+            const kind = o.filters ? o.filters[y % o.filters.length] : 0, at = y * (row + 1);
+            raw[at] = kind;
+            for (let x = 0; x < row; x++) {
+                const a = x >= step ? lines[y][x - step] : 0, c = y ? lines[y - 1][x] : 0, d = y && x >= step ? lines[y - 1][x - step] : 0;
+                let sub = 0;
+                if (kind === 1) sub = a; else if (kind === 2) sub = c; else if (kind === 3) sub = (a + c) >> 1;
+                else if (kind === 4) { const q = a + c - d, qa = Math.abs(q - a), qc = Math.abs(q - c), qd = Math.abs(q - d); sub = qa <= qc && qa <= qd ? a : qc <= qd ? c : d; }
+                raw[at + 1 + x] = (lines[y][x] - sub) & 255;
+            }
+        }
+        const chunk = (name, data) => { const b = Buffer.alloc(12 + data.length); b.writeUInt32BE(data.length, 0); b.write(name, 4, 4, 'latin1'); data.copy(b, 8); b.writeUInt32BE(png.crc32(b, 4, 8 + data.length), 8 + data.length); return b; };
+        const head = Buffer.alloc(13);
+        head.writeUInt32BE(o.says ? o.says[0] : w, 0); head.writeUInt32BE(o.says ? o.says[1] : h, 4);
+        head[8] = depth; head[9] = type; head[12] = o.interlace ? 1 : 0;
+        const packed = zlib.deflateSync(o.raw || raw), cut = packed.length >> 1, parts = [Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head)];
+        if (o.palette) parts.push(chunk('PLTE', Buffer.from(o.palette)));
+        if (o.clear) parts.push(chunk('tRNS', Buffer.from(o.clear)));
+        // (the packed pixels in two pieces, as a writer may, and a note in between that is nobody's business)
+        parts.push(chunk('IDAT', packed.slice(0, cut)), chunk('IDAT', packed.slice(cut)), chunk('tEXt', Buffer.from('Comment\0made for a test')), chunk('IEND', Buffer.alloc(0)));
+        return Buffer.concat(parts);
+    };
+    /** a picture of one colour per quarter, as RGBA pixels: something to tell apart from any other by its seed */
+    const swatch = (w, h, seed) => {
+        const px = Buffer.alloc(w * h * 4), tones = noise(12, seed);
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const q = (y * 2 >= h ? 2 : 0) + (x * 2 >= w ? 1 : 0), o = (y * w + x) * 4; px[o] = tones[q * 3]; px[o + 1] = tones[q * 3 + 1]; px[o + 2] = tones[q * 3 + 2]; px[o + 3] = 255; }
+        return px;
+    };
+    await check('png: a picture of each kind is read to the same pixels: RGB and RGBA of 8 and 16 bits, grey, grey with alpha, a palette of 8, 4 and 1 bits with see-through colours; each row packed any of the five ways', async () => {
+        const w = 5, h = 6, all = [0, 1, 2, 3, 4];
+        const rows = (n, seed, mask) => { const b = noise(n * h, seed); return Array.from({ length: h }, (q, y) => { const line = b.slice(y * n, y * n + n); if (mask !== undefined) for (let i = 0; i < n; i++) line[i] &= mask; return line; }); };
+        const each = (lines, fn) => { const px = Buffer.alloc(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) Buffer.from(fn(lines[y], x)).copy(px, (y * w + x) * 4); return px; };
+        const palette = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120], clear = [0, 128];
+        const ink = (v) => [palette[v * 3], palette[v * 3 + 1], palette[v * 3 + 2], v < clear.length ? clear[v] : 255];
+        const kinds = [
+            ['RGBA', 6, 8, rows(20, 1), (l, x) => [l[x * 4], l[x * 4 + 1], l[x * 4 + 2], l[x * 4 + 3]]],
+            ['RGB', 2, 8, rows(15, 2), (l, x) => [l[x * 3], l[x * 3 + 1], l[x * 3 + 2], 255]],
+            ['RGBA of 16 bits', 6, 16, rows(40, 3), (l, x) => [l[x * 8], l[x * 8 + 2], l[x * 8 + 4], l[x * 8 + 6]]],
+            ['RGB of 16 bits', 2, 16, rows(30, 4), (l, x) => [l[x * 6], l[x * 6 + 2], l[x * 6 + 4], 255]],
+            ['grey', 0, 8, rows(5, 5), (l, x) => [l[x], l[x], l[x], 255]],
+            ['grey of 16 bits', 0, 16, rows(10, 6), (l, x) => [l[x * 2], l[x * 2], l[x * 2], 255]],
+            ['grey of 2 bits', 0, 2, rows(2, 7), (l, x) => { const v = Math.round(((l[x >> 2] >> (6 - (x & 3) * 2)) & 3) * 85); return [v, v, v, 255]; }],
+            ['grey with alpha', 4, 8, rows(10, 8), (l, x) => [l[x * 2], l[x * 2], l[x * 2], l[x * 2 + 1]]],
+            ['a palette', 3, 8, rows(5, 9, 3), (l, x) => ink(l[x]), { palette, clear }],
+            ['a palette of 4 bits', 3, 4, rows(3, 10, 0x33), (l, x) => ink((l[x >> 1] >> (x & 1 ? 0 : 4)) & 15), { palette, clear }],
+            ['a palette of 1 bit', 3, 1, rows(1, 11), (l, x) => ink((l[0] >> (7 - x)) & 1), { palette, clear }],
+        ];
+        for (const k of kinds) {
+            const file = pngOf(w, h, k[1], k[2], k[3], Object.assign({ filters: all }, k[5])), head = png.info(file);
+            assert.deepStrictEqual([head.w, head.h, head.type, head.depth], [w, h, k[1], k[2]], k[0]);
+            const pic = await png.decode(file, { w: 16, h: 16, bytes: 4096 });
+            assert(pic.w === w && pic.h === h && pic.px.equals(each(k[3], k[4])), k[0] + ' came out as other pixels');
+        }
+        // and the app's own: what it writes, it reads; the loader takes it for a cover, any reader for a PNG
+        const px = swatch(40, 28, 77), mine = png.encode(40, 28, px);
+        assert((await png.decode(mine)).px.equals(px));
+        assert.strictEqual(loader.covers.refuse(mine), null);
+        assert.strictEqual(mine.readUInt32BE(mine.length - 4), 0xae426082, 'the checksum of its last part, which is the same in every PNG');
+        assert(mine.length < px.length / 8, 'a picture of four colours is ' + mine.length + ' bytes');
     });
-    await check('tabs: along the tabs and into a page; a setting is a switch or one value of several; no games says why', () => {
-        const values = { sound: true, width: 'tv' };
-        const schema = [{ key: 'sound', type: 'bool', label: 'Sound' }, { key: 'width', type: 'choice', label: 'Picture width', options: [['tv', 'TV'], ['wide', 'Wide'], ['full', 'Full']] }, { key: 'secret', type: 'bool', label: 'Hidden', hidden: true }];
-        const settings = { schema, get: (k) => values[k], set: (k, v) => { values[k] = v; return v; } };
-        const seen = [];
-        const tabs = new Tabs({ games: () => [], settings, onTab: (n) => seen.push(n), empty: () => ['No games yet', 'Open "Add games" and scan the code'], drawAdd: (r) => r.text('the code') });
-        tabs.open('games');
-        assert.strictEqual(tabs.zone, 'tabs', 'no rows: the focus is on the tabs');
-        let r = recorder();
-        tabs.draw(r, 0, 0, 1, 500);
-        assert(r.calls.some((c) => c[1] === 'No games yet') && r.calls.some((c) => c[1] === 'Open "Add games" and scan the code'));
-        tabs.input({ push: 'E' });
-        r = recorder();
-        tabs.draw(r, 0, 0, 1, 500);
-        assert(r.calls.some((c) => c[1] === 'the code'), 'the page of the code is main.js\'s to draw');
-        tabs.input({ tab: 1 });
-        assert.deepStrictEqual([seen, tabs.rows().map((row) => row.item.key)], [['add', 'settings'], ['sound', 'width']]);
-        tabs.input({ press: true });                    // into the page
-        tabs.input({ press: true });                    // the switch
-        tabs.input({ push: 'S' }); tabs.input({ press: true }); tabs.input({ push: 'E' }); tabs.input({ push: 'E' });
-        assert.deepStrictEqual(values, { sound: false, width: 'full' }, 'a push stops at the last value');
-        tabs.input({ press: true });
-        assert.strictEqual(values.width, 'tv', 'a press goes round');
-        r = recorder();
-        tabs.draw(r, 0, 0, 1, 500);
-        assert(r.calls.some((c) => c[1] === 'Picture width') && !r.calls.some((c) => c[1] === 'Hidden'));
-        tabs.input({ tab: 1 });
-        assert.strictEqual(tabs.name, 'games', 'past the last tab is the first');
+    await check('png: one that is no PNG, is interlaced, bigger than asked for, cut short, lies about its size or unpacks to more than it says (64 MB of a few kilobytes) is refused, with the reason', async () => {
+        const w = 4, h = 4, lines = Array.from({ length: h }, (q, y) => noise(w * 4, 20 + y)), fine = pngOf(w, h, 6, 8, lines);
+        const why = (file, max) => png.decode(file, max).then(() => 'read', (e) => (e.png ? e.message : 'not the picture\'s fault: ' + e.message));
+        assert.strictEqual(await why(fine), 'read');
+        assert.strictEqual(await why(Buffer.from('GIF89a' + 'x'.repeat(60))), 'not a PNG picture');
+        assert.strictEqual(await why(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), noise(200, 3)])), 'not a PNG picture');
+        assert.strictEqual(await why(null), 'not a PNG picture');
+        assert(/interlaced/.test(await why(pngOf(w, h, 6, 8, lines, { interlace: true }))));
+        assert.strictEqual(await why(fine, { w: 3, h: 16 }), 'a picture of 4 x 4 pixels: too big');
+        assert.strictEqual(await why(fine, { bytes: fine.length - 1 }), 'a picture file too big');
+        assert.strictEqual(await why(fine.slice(0, fine.length - 60)), 'a damaged picture', 'cut short in its pixels');
+        assert.strictEqual(await why(fine.slice(0, fine.length - 12)), 'read', 'cut short after them: nothing is missing');
+        assert.strictEqual(await why(pngOf(w, h, 6, 8, lines, { says: [4, 5] })), 'a damaged picture', 'fewer rows than it says');
+        assert.strictEqual(await why(pngOf(w, h, 6, 8, lines, { says: [4, 3] })), 'a damaged picture (more in it than it says)');
+        assert.strictEqual(await why(pngOf(w, h, 6, 8, lines, { raw: Buffer.concat([Buffer.from([9]), noise(w * 4 * h + h - 1, 5)]) })), 'a damaged picture', 'a row packed in no way there is');
+        assert.strictEqual(await why(pngOf(w, h, 3, 8, lines.map((l) => l.slice(0, w)))), 'a damaged picture (no palette)');
+        assert.strictEqual(await why(pngOf(w, h, 3, 8, lines.map((l) => l.slice(0, w)), { palette: [1, 2, 3, 4, 5, 6] })), 'a damaged picture', 'a colour its palette does not have');
+        // the header says 16 x 16; what is packed in it is 64 MB of nothing: given up on at once, without unpacking the rest
+        const bomb = pngOf(16, 16, 6, 8, [], { raw: Buffer.alloc(64 << 20) });
+        assert(bomb.length < 100000, 'the bomb is ' + bomb.length + ' bytes');
+        const before = Date.now();
+        assert.strictEqual(await why(bomb, { w: 256, h: 256 }), 'a damaged picture (more in it than it says)');
+        assert(Date.now() - before < 3000, 'it took ' + (Date.now() - before) + ' ms');
+        assert.strictEqual(loader.covers.refuse(bomb), null, 'the loader, which does not unpack, takes it; the app, which does, refuses it (above)');
+    });
+    await check('covers: a picture is made small by the mean of what each new pixel covers, never bigger; a card shows it in the middle of a square of its own colour, darkened', () => {
+        const pic = { w: 4, h: 2, px: Buffer.from([10, 20, 30, 255, 30, 40, 50, 255, 100, 0, 0, 255, 200, 0, 0, 0,
+            20, 30, 40, 255, 40, 50, 60, 255, 0, 0, 0, 0, 0, 0, 0, 0]) };
+        const small = fit(pic, 2);
+        // (a see-through pixel has no say in the colour: the right half is the one red pixel, a quarter there)
+        assert.deepStrictEqual([small.w, small.h, Array.from(small.px)], [2, 1, [25, 35, 45, 255, 100, 0, 0, 64]]);
+        assert.strictEqual(fit(pic, 4), pic, 'one that fits is left as it is');
+        assert.deepStrictEqual([fit({ w: 1000, h: 10, px: Buffer.alloc(40000) }, 256).w, fit({ w: 1000, h: 10, px: Buffer.alloc(40000) }, 256).h], [256, 3]);
+        const sq = well(small, 4), at = (x, y) => Array.from(sq.slice((y * 4 + x) * 4, (y * 4 + x) * 4 + 4));
+        // its ground: (25 * 255 + 100 * 64) / 319 = 40 of red and so on, a third as bright
+        const ground = [Math.round((25 * 255 + 100 * 64) / 319 * 0.34), Math.round(35 * 255 / 319 * 0.34), Math.round(45 * 255 / 319 * 0.34)];
+        assert.strictEqual(sq.length, 64);
+        assert.deepStrictEqual(at(0, 0), ground.concat(255));
+        assert.deepStrictEqual(at(1, 1), [25, 35, 45, 255], 'the picture, in the middle');
+        assert.deepStrictEqual(at(2, 1), [0, 1, 2].map((c) => Math.round(([100, 0, 0][c] * 64 + ground[c] * 191) / 255)).concat(255), 'what is half see-through lets the ground through');
+        assert.deepStrictEqual(at(3, 3), ground.concat(255));
+        for (let i = 3; i < 64; i += 4) assert.strictEqual(sq[i], 255, 'the renderer takes no see-through picture');
+        assert.deepStrictEqual(Array.from(well({ w: 1, h: 1, px: Buffer.from([9, 9, 9, 0]) }, 1)), [18, 21, 26, 255], 'see-through all over: the cards\' own dark');
+    });
+    const coverDir = path.join(tmp, 'covers');
+    await check('covers: a game\'s cover is read between frames and handed to the renderer as a square of 256; the page being drawn first, in the order it asks; a broken one is tried once', async () => {
+        fs.mkdirSync(coverDir);
+        const names = Array.from({ length: SLOTS + 2 }, (q, i) => 'Game ' + i);
+        names.forEach((n, i) => fs.writeFileSync(path.join(coverDir, n + '.png'), png.encode(64, 48, swatch(64, 48, 100 + i))));
+        fs.writeFileSync(path.join(coverDir, 'Broken.png'), png.encode(64, 48, swatch(64, 48, 1)).slice(0, 90));
+        fs.writeFileSync(path.join(coverDir, 'Huge.png'), pngOf(300, 2, 6, 8, [noise(1200, 1), noise(1200, 2)]));
+        const game = (n) => ({ id: n.replace(/ /g, '_'), title: n, cover: path.join(coverDir, n + '.png') });
+        const g = names.map(game), set = [], warned = [];
+        let changed = 0;
+        const covers = new Covers({ dir: coverDir, setImage: (id, w, h, px) => set.push({ id, w, h, px: Buffer.from(px) }), log: { warn: (m) => warned.push(m) }, onChange: () => changed++ });
+        assert.strictEqual(covers.id({ id: 'none', title: 'None' }), 0, 'a game without a cover');
+        assert.strictEqual(covers.id(null), 0);
+        covers.frame();
+        assert.deepStrictEqual([covers.id(g[0]), covers.id(g[1]), covers.id(g[2])], [0, 0, 0], 'not there yet: the card shows its tile');
+        await soon('the three', () => set.length === 3);
+        assert.deepStrictEqual(set.map((q) => [q.id, q.w, q.h, q.px.length]), [0, 1, 2].map((i) => [FIRST + i, SIDE, SIDE, SIDE * SIDE * 4]));
+        assert.deepStrictEqual([covers.id(g[0]), covers.id(g[1]), covers.id(g[2]), changed, covers.rev], [FIRST, FIRST + 1, FIRST + 2, 3, 3]);
+        // the picture in the middle (64 x 48 in 256 x 256: from 96, 104), its own colours, on its darkened ground
+        const px = swatch(64, 48, 100), o = (104 * SIDE + 96) * 4, edge = set[0].px.slice(0, 4);
+        assert(set[0].px.slice(o, o + 4).equals(px.slice(0, 4)) && !edge.equals(px.slice(0, 4)) && edge[3] === 255);
+        // a page asks for two; before the first is read the page moves on and asks for another: that one is next
+        covers.frame();
+        covers.id(g[3]); covers.id(g[4]);
+        covers.frame();
+        covers.id(g[5]);
+        await soon('the next three', () => set.length === 6);
+        assert.deepStrictEqual(set.slice(3).map((q) => q.id), [FIRST + 3, FIRST + 5, FIRST + 4]);
+        // no more are held than the renderer is asked to keep: the one not asked for longest makes room
+        covers.frame();
+        for (let i = 6; i < SLOTS; i++) covers.id(g[i]);
+        await soon('all the slots', () => set.length === SLOTS);
+        for (let i = 1; i < SLOTS; i++) assert(covers.id(g[i]) > 0);          // (all but the first were on a page since)
+        assert.strictEqual(covers.id(g[SLOTS]), 0);
+        await soon('one more', () => set.length === SLOTS + 1);
+        assert.deepStrictEqual([set[SLOTS].id, covers.id(g[SLOTS]), covers.id(g[1])], [FIRST, FIRST, FIRST + 1], 'it has the place of the first');
+        assert.strictEqual(covers.id(g[0]), 0, 'and the first is read anew when it is asked for');
+        await soon('the first again', () => set.length === SLOTS + 2);
+        assert.deepStrictEqual([set[SLOTS + 1].id, covers.id(g[0])], [FIRST + 2, FIRST + 2]);
+        assert(set.every((q) => q.id >= FIRST && q.id < FIRST + SLOTS));
+        // what cannot be read, or is no cover by its size: its card keeps the tile, and it is not read at every frame
+        const broken = game('Broken'), huge = game('Huge');
+        for (let i = 0; i < 5; i++) { assert.strictEqual(covers.id(broken) + covers.id(huge), 0); await new Promise((r) => setTimeout(r, 20)); }
+        await soon('the warnings', () => warned.length === 2);
+        assert(/Broken\.png: a damaged picture/.test(warned.join(' | ')) && /Huge\.png: a picture of 300 x 2 pixels: too big/.test(warned.join(' | ')), warned.join(' | '));
+        assert.strictEqual(set.length, SLOTS + 2);
+        // games came from a phone: every cover may be another file now
+        const rev = covers.rev;
+        fs.writeFileSync(path.join(coverDir, 'Broken.png'), png.encode(8, 8, swatch(8, 8, 5)));
+        covers.reset();
+        assert(covers.rev > rev);
+        assert.deepStrictEqual([covers.id(g[1]), covers.id(broken)], [0, 0]);
+        await soon('read anew', () => set.length === SLOTS + 4);
+        assert(covers.id(g[1]) > 0 && covers.id(broken) > 0 && covers.id(broken) !== covers.id(g[1]));
+    });
+    await check('covers: an app whose covers are not its own files says where their bytes come from; a picture too big for a card is made small each time, and nothing is kept', async () => {
+        const asked = [], set = [], kept = path.join(tmp, 'covers-none');
+        const bytes = { 'cover:a': png.encode(64, 48, swatch(64, 48, 41)), 'art:b': png.encode(512, 384, swatch(512, 384, 42)), 'cover:c': png.encode(512, 384, swatch(512, 384, 43)) };
+        const covers = new Covers({ dir: kept, setImage: (id, w, h, px) => set.push(Buffer.from(px)), log: { warn() {} },
+            read: (what, max, game) => { asked.push([what, max, game.id]); return bytes[what] ? Promise.resolve(bytes[what]) : Promise.reject(new Error('not there')); } });
+        const a = { id: 'a', cover: 'cover:a' }, b = { id: 'b', art: 'art:b' }, c = { id: 'c', cover: 'cover:c' }, d = { id: 'd', cover: 'cover:d' };
+        covers.frame();
+        [a, b, c, d].forEach((g) => covers.id(g));
+        await soon('the two that can be shown', () => set.length === 2 && asked.length === 4);
+        assert.deepStrictEqual(asked.map((q) => q[0] + ' ' + q[2] + ' ' + (q[1] >> 10)), ['cover:a a 320', 'art:b b 2048', 'cover:c c 320', 'cover:d d 320']);
+        assert(covers.id(a) > 0 && covers.id(b) > 0 && covers.id(c) === 0 && covers.id(d) === 0, 'a cover bigger than a card is no cover; one that is not there neither');
+        assert(set[1].equals(well(fit({ w: 512, h: 384, px: swatch(512, 384, 42) }, SIDE), SIDE)));
+        assert(!fs.existsSync(kept), 'a covers folder was made');
+    });
+    await check('cards: a card says what is kept of its game and where the game is; it carries on with a game that has a place to carry on from; a game of several discs in the emulator has a button for the next', () => {
+        let resume = true, live = null, disc = null;
+        const card = cards({ resume: () => resume, live: (g) => g === live, disc: (g) => (g === live ? disc : null) });
+        const own = { id: 'own/Pad_Test.exe', where: 'own', discs: 1, size: 20000, state: false, card: false };
+        const car = { id: 'car/Long Quest', where: 'car', discs: 3, size: 1900 << 20, state: true, card: true };
+        const usb = { id: 'usb/STICK/ps1/Stick Game.chd', where: 'usb', discs: 1, size: 420 << 20, state: false, card: true };
+        const dot = '·';
+        assert.deepStrictEqual(card.about(own, false), { tag: 'Not played yet', lines: ['Not played yet', 'Comes with the loader'], note: 'Comes with the loader' });
+        assert.deepStrictEqual(card.about(car, true), { tag: 'Played last', lines: ['Saved game ' + dot + ' memory card', 'On the car ' + dot + ' 3 discs ' + dot + ' 1.9 GB'], note: 'Saved game ' + dot + ' memory card' });
+        assert.strictEqual(card.about(car, false).tag, 'Saved game');
+        assert.strictEqual(card.about(Object.assign({}, car, { state: false, card: false }), false).note, '3 discs ' + dot + ' 1.9 GB');
+        assert.deepStrictEqual(card.about(usb, false), { tag: 'Memory card', lines: ['Memory card', 'USB stick ' + dot + ' 420 MB'], note: 'USB stick ' + dot + ' 420 MB' });
+        assert.strictEqual(card.about(Object.assign({}, usb, { state: true }), false).note, 'USB stick ' + dot + ' saved game');
+        const labels = (g) => card.actions(g).map((a) => a.id + ':' + a.label + (a.stay ? ' (stays)' : '') + (a.icon ? ' ' + a.icon : ''));
+        assert.deepStrictEqual([labels(own), labels(car), labels(usb)], [['play:Play'], ['play:Continue', 'fresh:Start over'], ['play:Play']]);
+        resume = false;
+        assert.deepStrictEqual(labels(car), ['play:Play'], 'the setting "carry on" is off: every game starts from its beginning');
+        live = car; disc = { disc: 1, discs: 3 };
+        assert.deepStrictEqual(labels(car), ['play:Continue', 'fresh:Start over', 'disc:Disc 2 of 3 (stays) disc'], 'the game the emulator holds is carried on with, and its disc can be changed');
+        assert.deepStrictEqual(labels(usb), ['play:Play']);
+        assert.deepStrictEqual([require(path.join(ROOT, 'app/cards')).size(300), require(path.join(ROOT, 'app/cards')).size(700 << 20), require(path.join(ROOT, 'app/cards')).size(3 * 1073741824)], ['1 MB', '700 MB', '3.0 GB']);
+    });
+    await check('add games: the page says what to scan and what came in, a game with its cover or without; or why there is nothing to scan', () => {
+        assert.deepStrictEqual(addpage.told({ name: 'A.chd', cover: true }), ['A.chd', 'Added, with its cover', false]);
+        assert.deepStrictEqual(addpage.told({ name: 'A.chd', replaced: true }), ['A.chd', 'Replaced', false]);
+        assert.deepStrictEqual(addpage.told({ name: 'A.chd', cover: false }), ['A.chd', 'Added. No cover found by its name: pick a picture on the phone', false]);
+        assert.deepStrictEqual(addpage.told({ name: 'A.chd', coverOnly: true, cover: true }), ['A.chd', 'Its cover is here', false]);
+        assert.deepStrictEqual(addpage.told({ name: 'A.chd', removed: true, cover: true }), ['A.chd', 'Removed', false]);
+        assert.deepStrictEqual(addpage.told({ name: 'notes.txt', refused: 'not a game' }), ['notes.txt', 'Not taken: not a game', true]);
+        assert.deepStrictEqual(addpage.told({ name: 'scph1001.bin', bios: true }), ['scph1001.bin', 'A console BIOS, added', false]);
+        const words = { files: '.chd files', loader: 'PS1 game loader', folder: 'ps1' };
+        const page = { url: 'http://192.168.0.1:8495/0123456789abcdef0123/', nets: [{ kind: 'car' }], saved: [{ name: 'Old.chd' }, { name: 'One.chd', cover: true }, { name: 'Two.chd', cover: false }, { name: 'notes.txt', refused: 'not a CHD file' }] };
+        const said = (o) => { const p = paper(); p.squares = 0; p.fillRect = () => { p.squares++; return p; }; addpage.draw(p, 84, 76, 1, 1836, 512, Object.assign({ words }, o)); return p; };
+        let p = said({ state: { step: 'open', page } });
+        ['Scan with your phone', 'The phone on the car\'s Wi-Fi (wireless CarPlay, or its hotspot)', 'Scan the code with the camera and pick your games: .chd files', page.url,
+            'One.chd', 'Added, with its cover', 'Two.chd', 'notes.txt', 'Not taken: not a CHD file'].forEach((t) => assert(p.said.indexOf(t) >= 0, t + ' is not said: ' + p.said.join(' | ')));
+        assert(p.said.indexOf('Old.chd') < 0 && p.squares > 100, 'the last three, and a code of ' + p.squares + ' runs');
+        p = said({ state: { step: 'open', page: Object.assign({}, page, { nets: [{ kind: 'joined' }, { kind: 'car' }], saved: [] }) }, joined: true });
+        assert(p.said.some((t) => /same Wi-Fi as the car/.test(t)) && p.said.some((t) => /wireless CarPlay is on the car's own Wi-Fi/.test(t)), p.said.join(' | '));
+        const first = (o) => said(o).said[0];
+        assert.deepStrictEqual([first({ wait: true, state: { step: 'open', page } }), first({ state: { step: 'open', page: {} } }), first({ state: { step: 'open', page: {} }, joined: true }),
+            first({ state: { step: 'missing' } }), first({ state: { step: 'refused' } }), first({ state: { step: 'failed', error: 'no' } }), first({ state: { step: 'asking' } })],
+        ['Parked only', 'The car\'s Wi-Fi is off', 'No Wi-Fi to send over', 'This needs the PS1 game loader', 'Restart the head unit once', 'The page did not open', 'Opening the page...']);
+        // a game that takes minutes to arrive says how far it is; an app may have steps and lines of its own
+        const own = { loader: 'PS1 game loader', steps: ['Pick a game', 'Keep the page open'], idle: ['Room for 3 GB more'], missing: ['It keeps the games.'], size: (n) => (n >> 20) + ' megs' };
+        p = said({ words: own, state: { step: 'open', page: Object.assign({}, page, { receiving: { name: 'Big Disc.chd', got: 100 << 20, size: 400 << 20 } }) } });
+        assert(['Pick a game', 'Keep the page open', 'Receiving Big Disc.chd: 100 megs of 400 megs', 'Two.chd', 'notes.txt'].every((t) => p.said.indexOf(t) >= 0) && p.said.indexOf('One.chd') < 0 && !p.said.some((t) => /Covers come along/.test(t)), p.said.join(' | '));
+        p = said({ words: own, state: { step: 'open', page: Object.assign({}, page, { saved: [] }) } });
+        assert(p.said.indexOf('Room for 3 GB more') >= 0, p.said.join(' | '));
+        p = said({ words: own, state: { step: 'missing' } });
+        assert(p.said.indexOf('This needs the PS1 game loader') >= 0 && p.said.indexOf('It keeps the games.') >= 0 && !p.said.some((t) => /USB stick/.test(t)), p.said.join(' | '));
+        assert(said({ state: { step: 'missing' } }).said.some((t) => /put your \.chd files in a folder "ps1" on a USB stick/.test(t)));
     });
 
     /* ---------- the code a phone scans ---------- */
@@ -542,7 +930,7 @@ const zipOf = (files) => {
                 assert.deepStrictEqual([r.status, answer(r).bios], [200, true], r.body);
                 assert.deepStrictEqual(fs.readdirSync(path.join(lib, 'bios')).sort(), ['scph1001.bin', 'scph5501.bin'], 'a BIOS is kept under a name in small letters, however it came');
                 assert.deepStrictEqual(fs.readdirSync(path.join(lib, 'games')).sort(), ['Alpha Quest', 'Listed', 'Sent Game (USA)', 'Zipped Game (Europe)']);
-                assert.deepStrictEqual(fs.readdirSync(lib).sort(), ['bios', 'games', 'lists', 'saves'], 'a zip, or a half of one, was left in the library');
+                assert.deepStrictEqual(fs.readdirSync(lib).sort(), ['bios', 'covers', 'games', 'lists', 'saves'], 'a zip, or a half of one, was left in the library');
                 // and out again: its memory card stays
                 put(path.join(lib, 'saves', 'Zipped Game (Europe).mcd'), Buffer.alloc(G.CARD_SIZE));
                 assert.strictEqual((await request('DELETE', base + 'games?name=' + encodeURIComponent('zipped game (europe)'))).status, 200);
@@ -550,6 +938,66 @@ const zipOf = (files) => {
                 assert.strictEqual((await request('PUT', base + 'games', Buffer.from('x'))).status, 405);
                 assert(!fs.existsSync(dir) && fs.existsSync(path.join(lib, 'saves', 'Zipped Game (Europe).mcd')));
                 fs.unlinkSync(path.join(lib, 'saves', 'Zipped Game (Europe).mcd'));
+            });
+            await check('page: a game\'s cover sent to the page is in the library\'s covers folder, named as its game, and the app hears of it; what is no cover is not taken; it goes with its game', async () => {
+                const kept = path.join(lib, 'covers'), art = png.encode(256, 176, swatch(256, 176, 31)), name = 'Sent Game (USA)', at = base + 'covers?name=' + encodeURIComponent(name);
+                const post = async (address, body) => { const r = await request('POST', address, body); return [r.status, answer(r)]; };
+                const get = (address) => new Promise((resolve, reject) => { http.get(address, (m) => { const parts = []; m.on('data', (d) => parts.push(d)); m.on('end', () => resolve({ status: m.statusCode, type: m.headers['content-type'], body: Buffer.concat(parts) })); }).on('error', reject); });
+                // a cover for a game the page has saved, and for no other: not for one on a stick, not for one that is not there
+                assert.deepStrictEqual(await post(base + 'covers?name=' + encodeURIComponent('Loose Game'), art), [400, { ok: false, error: 'no such game in the car' }]);
+                assert.deepStrictEqual(await post(base + 'covers?name=' + encodeURIComponent('../../etc'), art), [400, { ok: false, error: 'no such game in the car' }]);
+                assert.strictEqual((await get(at)).status, 404);
+                assert.deepStrictEqual(await post(at, art), [200, { ok: true, name, size: art.length, replaced: false }]);
+                assert.deepStrictEqual(fs.readdirSync(kept), ['Sent Game (USA).png']);
+                assert(fs.readFileSync(path.join(kept, 'Sent Game (USA).png')).equals(art));
+                let r = await get(at);
+                assert(r.status === 200 && r.type === 'image/png' && r.body.equals(art), 'the cover as the page shows it: ' + r.status);
+                const listed = answer(await request('GET', base + 'games')).games;
+                assert.deepStrictEqual(listed.map((g) => g.name + ' ' + g.cover), ['Alpha Quest false', 'Listed false', 'Sent Game (USA) true']);
+                // another one takes its place, whatever the letters of the name it comes with
+                const other = png.encode(120, 256, swatch(120, 256, 32));
+                assert.deepStrictEqual(await post(base + 'covers?name=' + encodeURIComponent('sent game (usa)'), other), [200, { ok: true, name, size: other.length, replaced: true }]);
+                assert.deepStrictEqual(fs.readdirSync(kept), ['Sent Game (USA).png']);
+                // what is no cover
+                const wide = png.encode(257, 8, swatch(257, 8, 1));
+                for (const [body, why] of [[Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>' + ' '.repeat(40)), /not a PNG picture/], [Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(400, 7)]), /not a PNG picture/],
+                    [wide, /not 256 pixels each way at most/], [art.slice(0, art.length - 20), /a damaged picture/], [Buffer.concat([art, Buffer.from('more')]), /a damaged picture/]]) {
+                    const got = await post(at, body);
+                    assert(got[0] === 400 && got[1].ok === false && why.test(got[1].error), JSON.stringify(got));
+                }
+                r = await request('POST', at, Buffer.concat([art.slice(0, 33), Buffer.alloc(loader.covers.MAX_COVER)])).catch((e) => ({ status: 413, body: e.code }));
+                assert.strictEqual(r.status, 413, 'more than a cover may be is cut off');
+                assert.strictEqual((await request('PUT', at, art)).status, 405);
+                assert(fs.readFileSync(path.join(kept, 'Sent Game (USA).png')).equals(other) && fs.readdirSync(kept).length === 1, 'something else was written');
+                // the app hears of it with the game; a game for which the phone found none says so
+                assert.deepStrictEqual(await post(base + 'covers?name=' + encodeURIComponent('Alpha Quest') + '&found=0', null), [200, { ok: true }]);
+                await until('the app hearing of them', () => { const s = phone.state.page.saved || []; return s.some((g) => g.name === name && g.cover === true) && s.some((g) => g.name === 'Alpha Quest' && g.coverOnly && g.cover === false); });
+                const heard = phone.state.page.saved;
+                assert.deepStrictEqual(addpage.told(heard.filter((g) => g.name === name && g.cover === true)[0]).slice(1), ['Replaced, with its cover', false]);
+                assert.deepStrictEqual(addpage.told(heard.filter((g) => g.name === 'Alpha Quest')[0]).slice(1), ['No cover found by its name: pick a picture on the phone', false]);
+                // taken out again by itself, and with its game
+                assert.deepStrictEqual([(await request('DELETE', at)).status, (await request('DELETE', at)).status, fs.readdirSync(kept)], [200, 404, []]);
+                const zip = zipOf([{ name: 'Boxed (Japan).cue', data: Buffer.from(CUE('Boxed (Japan).bin')) }, { name: 'Boxed (Japan).bin', data: RAW }]);
+                assert.strictEqual((await request('POST', base + 'games?name=' + encodeURIComponent('Boxed (Japan).zip') + '&game=' + encodeURIComponent('Boxed (Japan)'), zip)).status, 200);
+                assert.deepStrictEqual((await post(base + 'covers?name=' + encodeURIComponent('Boxed (Japan)'), art))[0], 200);
+                assert.strictEqual((await request('DELETE', base + 'games?name=' + encodeURIComponent('Boxed (Japan)'))).status, 200);
+                assert.deepStrictEqual([fs.readdirSync(kept), fs.existsSync(path.join(lib, 'games', 'Boxed (Japan)'))], [[], false]);
+            });
+            await check('page: it looks covers up at the one place it names, by the game\'s name and its first disc\'s, and nowhere else; its script is one a phone of any age runs', () => {
+                const page = loader.page;
+                assert.strictEqual(page.ART_HOST, 'https://raw.githubusercontent.com');
+                const html = page.HTML, script = /<script>([\s\S]*)<\/script>/.exec(html)[1];
+                new Function(script);                                    // (it parses)
+                assert(!/%[A-Z]+%/.test(html), 'a word was not filled in: ' + (/%[A-Z]+%/.exec(html) || [])[0]);
+                assert(html.indexOf(page.ART_HOST + '/libretro-thumbnails/Sony_-_PlayStation/master/Named_Boxarts/') >= 0, 'where a cover is looked up');
+                assert.deepStrictEqual((html.match(/https?:\/\/[^\s'"<>)]+/g) || []).filter((u) => u.indexOf(page.ART_HOST + '/libretro-thumbnails/') !== 0), [], 'another address in the page');
+                assert(!/=>|\bconst\b|\blet\b|`|\basync\b|\bfetch\(/.test(script), 'the script wants a newer phone than it has to');
+                assert(/Find covers by name/.test(html) && /Pick a picture/.test(script) && /DISCS = 1/.test(script));
+                // the names it asks the collection for, as the page works them out
+                const names = new Function('DISCS', /function artNames[\s\S]*?\n {2}}/.exec(script)[0] + '; return artNames;')(1);
+                assert.deepStrictEqual(names('Long Quest VII (USA) (Disc 2)').slice(0, 2), ['Long Quest VII (USA) (Disc 2)', 'Long Quest VII (USA)']);
+                assert.deepStrictEqual(names('Kart Cup (Europe)').slice(0, 3), ['Kart Cup (Europe)', 'Kart Cup (Europe) (Disc 1)', 'Kart Cup (USA)']);
+                assert(names('Kart Cup').indexOf('Kart Cup (USA) (Disc 1)') > 0 && names('Kart Cup').length <= 10);
             });
             await check('page: when the app leaves the screen the page is gone' + (nftProgram ? ', and the firewall is as it was' : ''), async () => {
                 phone.close();
@@ -625,6 +1073,60 @@ const zipOf = (files) => {
                 lost.refresh();
                 await until('no loader', () => lost.loader === 'missing');
                 assert.deepStrictEqual(lost.games, []);
+            });
+            await check('covers: the loader says which games have a cover, or brought a picture on their stick; the app asks it for the picture when the card comes on screen, and a helper that is not root reads it', async () => {
+                const C = loader.covers, cover = png.encode(200, 256, swatch(200, 256, 51)), big = png.encode(600, 400, swatch(600, 400, 52)), own = png.encode(64, 64, swatch(64, 64, 53));
+                // a cover in the library, by the game's name: the same game from the car and from a stick share it
+                put(path.join(lib, 'covers', 'Alpha Quest.png'), cover);
+                put(path.join(lib, 'covers', 'loose game.PNG'), cover);
+                // what games on a stick bring: a .png of the file's name beside it, or in a game's folder (named as the folder, or "cover")
+                put(path.join(media, 'STICK', 'PS1', 'Sheet Game.png'), big);
+                put(path.join(media, 'STICK', 'PS1', 'Loose_Game.png'), big);
+                put(path.join(media, 'STICK', 'PS1', 'Folder Game', 'Cover.PNG'), own);
+                put(path.join(media, 'STICK', 'PS1', 'holiday.png'), big);
+                const list = G.list(where), seen = new Map(), found = (id) => { const f = C.find(lib, list.filter((g) => g.id === id)[0], seen); return [f.cover && path.basename(f.cover), f.art && path.basename(f.art)]; };
+                assert.deepStrictEqual([found('car/Alpha Quest'), found('car/Listed'), found('usb/STICK/PS1/Loose_Game.chd'), found('usb/STICK/PS1/Sheet Game.cue'), found('usb/STICK/PS1/Folder Game/'), found('own/Pad_Test.exe')],
+                    [['Alpha Quest.png', null], [null, null], ['loose game.PNG', 'Loose_Game.png'], [null, 'Sheet Game.png'], [null, 'Cover.PNG'], [null, null]]);
+                assert.deepStrictEqual(G.list(where).map((g) => g.id), list.map((g) => g.id), 'a picture is no game');
+                // the app's list has it, and the list is another when a cover came
+                const before = changes;
+                library.refresh();
+                await until('the list with its covers', () => library.games.some((g) => g.cover));
+                const by = (id) => library.games.filter((g) => g.id === id)[0];
+                assert.deepStrictEqual(['car/Alpha Quest', 'car/Listed', 'usb/STICK/PS1/Loose_Game.chd', 'usb/STICK/PS1/Sheet Game.cue', 'usb/STICK/PS1/Folder Game/'].map((id) => [by(id).cover, by(id).art]),
+                    [['cover:car/Alpha Quest', null], [null, null], ['cover:usb/STICK/PS1/Loose_Game.chd', null], [null, 'art:usb/STICK/PS1/Sheet Game.cue'], [null, 'art:usb/STICK/PS1/Folder Game/']]);
+                assert(changes > before, 'the app was not told that covers came');
+                // the picture's bytes, through the loader
+                assert((await library.picture(by('car/Alpha Quest').cover, 320 << 10)).equals(cover));
+                assert((await library.picture(by('usb/STICK/PS1/Sheet Game.cue').art, 2 << 20)).equals(big));
+                const no = (what, max) => library.picture(what, max).then(() => 'read', (e) => e.message);
+                assert.deepStrictEqual([await no('cover:car/Listed', 1e6), await no('cover:car/No such game', 1e6), await no('art:usb/STICK/PS1/Sheet Game.cue', 1000), await no('car/Alpha Quest', 1e6), await no(null, 1e6)],
+                    ['no cover', 'That game is no longer there', 'bigger than 0 KB', 'no picture', 'no picture']);
+                // on the card: a cover as it is, a stick's picture made small (and not kept: the app has no covers folder of its own)
+                const set = [], shown = new Covers({ setImage: (id, w, h, px) => set.push([id, w, h, Buffer.from(px)]), log, read: (what, max) => library.picture(what, max) });
+                shown.frame();
+                [by('car/Alpha Quest'), by('usb/STICK/PS1/Sheet Game.cue'), by('car/Listed')].forEach((g) => shown.id(g));
+                await until('the two pictures', () => set.length === 2);
+                assert.deepStrictEqual(set.map((q) => q.slice(0, 3)), [[FIRST, SIDE, SIDE], [FIRST + 1, SIDE, SIDE]]);
+                assert(set[0][3].equals(well({ w: 200, h: 256, px: swatch(200, 256, 51) }, SIDE)) && set[1][3].equals(well(fit({ w: 600, h: 400, px: swatch(600, 400, 52) }, SIDE), SIDE)));
+                assert.strictEqual(shown.id(by('car/Listed')), 0, 'a game without a cover has none');
+                // what the helper hands over: a plain file that begins as a PNG does, never through a link, no more than it was told
+                const P = loader.pictures, secret = put(path.join(tmp, 'secret.txt'), 'not for the app');
+                assert(P.picture(path.join(lib, 'covers', 'Alpha Quest.png'), C.MAX_COVER).equals(cover));
+                assert.deepStrictEqual([P.picture(secret, 1e6), P.picture(path.join(lib, 'covers', 'none.png'), 1e6), P.picture(path.join(lib, 'covers'), 1e6), P.picture(path.join(media, 'STICK', 'PS1', 'Sheet Game.png'), 1000), P.picture(null, 1e6)], [null, null, null, null, null]);
+                if (process.platform !== 'win32') {
+                    fs.symlinkSync(path.join(lib, 'covers', 'Alpha Quest.png'), path.join(lib, 'covers', 'Linked.png'));
+                    assert.strictEqual(P.picture(path.join(lib, 'covers', 'Linked.png'), 1e6), null, 'a link is no picture');
+                    assert(!C.list(lib).some((c) => c.name === 'Linked.png'), 'a link is listed as a cover');
+                    fs.unlinkSync(path.join(lib, 'covers', 'Linked.png'));
+                }
+                // a game taken out by the page takes its cover along; a game of another name keeps its own
+                assert.deepStrictEqual([C.coverName('Loose_Game'), C.coverName('Final Quest: VII?'), C.coverName('...')], ['Loose Game.png', 'Final Quest_ VII_.png', null]);
+                assert.deepStrictEqual([C.remove(lib, 'Loose Game'), C.remove(lib, 'Loose Game'), fs.readdirSync(path.join(lib, 'covers'))], [true, false, ['Alpha Quest.png']]);
+                assert.deepStrictEqual([C.SIDE, C.MAX_COVER, C.MAX_ART], [SIDE, require(path.join(ROOT, 'app/covers')).MAX_FILE, require(path.join(ROOT, 'app/covers')).MAX_ART], 'the loader takes what the app shows, and the app reads what the loader hands over');
+                fs.unlinkSync(path.join(lib, 'covers', 'Alpha Quest.png'));
+                ['Sheet Game.png', 'Loose_Game.png', 'holiday.png'].forEach((f) => fs.unlinkSync(path.join(media, 'STICK', 'PS1', f)));
+                fs.unlinkSync(path.join(media, 'STICK', 'PS1', 'Folder Game', 'Cover.PNG'));
             });
             let g = game();
             const card = path.join(lib, 'saves', 'Alpha Quest.mcd'), state = path.join(lib, 'saves', 'Alpha Quest.state');
@@ -1121,7 +1623,7 @@ const zipOf = (files) => {
     await check('store: the package holds this app/ (else: npm run build:store)', () => {
         const inPkg = (n) => { const m = members.find((x) => x.name === 'package/javascript/' + n); assert(m, n + ' is not in the package'); return m.data; };
         const mine = fs.readdirSync(path.join(ROOT, 'app')).filter((f) => /\.js$/.test(f) || f === 'LICENSE' || f === 'NOTICE');
-        assert(mine.length >= 14, 'app/ has only ' + mine.join(' '));
+        assert(mine.length >= 18 && ['tabs.js', 'covers.js', 'png.js', 'cards.js', 'addpage.js'].every((f) => mine.indexOf(f) >= 0), 'app/ has only ' + mine.join(' '));
         mine.forEach((f) => assert(inPkg(f === 'main.js' ? 'app.js' : f).equals(fs.readFileSync(path.join(ROOT, 'app', f))), 'app/' + f + ' changed since the package was built'));
         const rt = JSON.parse(inPkg('kit/app-spec.json').toString());
         ['id', 'title', 'version', 'screens', 'settings', 'config'].forEach((k) => assert.deepStrictEqual(rt[k], spec[k], 'app/app.json "' + k + '" changed since the package was built'));
@@ -1226,6 +1728,13 @@ const zipOf = (files) => {
         const vars = (main.match(/pcsx_rearmed_[a-z0-9_]+/g) || []).filter((v, i, all) => all.indexOf(v) === i);
         assert(vars.length >= 5 && vars.every((v) => /^pcsx_rearmed_[a-z0-9_]{1,48}$/.test(v)), vars.join(' '));
         assert.strictEqual(spec.loggingId, 'OACB', 'the logging id is this app\'s own (OAA6 is the NES app\'s, OACA the SNES app\'s)');
+        // the tabs' own drawing says what the four touch buttons do there; the covers are pictures of the game's screen
+        // like the game's own: their ids are apart from it, and no more than the renderer keeps (64)
+        assert(/tabs\.drawBar\(/.test(main), 'the touch buttons say nothing on the tabs');
+        assert(/\bIMG = 1\b/.test(main), 'the game\'s own picture is not image 1');
+        assert(FIRST > 1 && FIRST + SLOTS <= 64, 'covers are images ' + FIRST + ' to ' + (FIRST + SLOTS - 1));
+        assert(dflt.covers === true && /read: \(what, max\) => lib\.picture\(what, max\)/.test(main), 'the covers are not asked of the loader');
+        assert(spec.settings.every((q) => typeof q.group === 'string' && q.group), 'a setting in no group');
     });
     await check('code: every file of the app, the loader and the tools is code this Node reads (the head unit\'s is Node 8), and has this project\'s names in it, not its predecessors\'', () => {
         const files = ['app', 'loader', 'tools', 'core', 'test'].reduce((all, d) => all.concat(fs.readdirSync(path.join(ROOT, d)).filter((f) => /\.js$/.test(f)).map((f) => path.join(ROOT, d, f))), []);

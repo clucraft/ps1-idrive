@@ -12,6 +12,7 @@
  *   <library>/lists/<Game>.m3u     the discs of a game of several, in order, when the game brought no such list
  *   <library>/bios/                PlayStation BIOS files (512 KB), if the owner has sent one: the emulator plays
  *                                  without, and better with
+ *   <library>/covers/<Game>.png    the game's cover, as the phone page sent it (covers.js)
  *   /media/<stick>/ps1/            a USB stick's games (or PS1, psx, playstation): files, or one folder a game.
  *                                  Read where they are; a stick is never written to.
  *   <this folder>/games/           what came with the loader: Pad Test
@@ -93,8 +94,8 @@ function mkdirs(dir) {
 
 /** the library's folders; `as` { uid, gid }: made theirs (the service is root, the page and the emulator are not) */
 function prepare(lib, as) {
-    const l = { root: lib, games: path.join(lib, 'games'), saves: path.join(lib, 'saves'), lists: path.join(lib, 'lists'), bios: path.join(lib, 'bios') };
-    [l.root, l.games, l.saves, l.lists, l.bios].forEach((d) => {
+    const l = { root: lib, games: path.join(lib, 'games'), saves: path.join(lib, 'saves'), lists: path.join(lib, 'lists'), bios: path.join(lib, 'bios'), covers: path.join(lib, 'covers') };
+    [l.root, l.games, l.saves, l.lists, l.bios, l.covers].forEach((d) => {
         mkdirs(d);
         if (as) { try { const st = fs.statSync(d); if (st.uid !== as.uid || st.gid !== as.gid) fs.chownSync(d, as.uid, as.gid); } catch (e) { /* said when it is used */ } }
     });
@@ -202,13 +203,14 @@ function looseGames(where, idBase, dir) {
             if (anyCue || has(b + '.ccd') || has(b + '.cue')) { if (!(e === '.img' && has(b + '.ccd') && !has(b + '.cue'))) return; }
         } else if (e === '.mdf' || e === '.chd' || e === '.pbp' || e === '.iso' || e === '.exe') { /* a game as it is */ }
         else return;                                                  // .ccd .sub .mds .sbi: they go with another file
-        out.push({ id: idBase + '/' + n, name: b, where, dir, start: n, list: null, discs, size, files: 1 });
+        out.push({ id: idBase + '/' + n, name: b, where, dir, start: n, list: null, discs, size, files: 1, loose: true });
     });
     return out;
 }
 
 /**
- * Every game there is: [{ id, name, where: 'own' | 'car' | 'usb', dir, start, list, discs, size, files, stick }].
+ * Every game there is: [{ id, name, where: 'own' | 'car' | 'usb', dir, start, list, discs, size, files, stick, loose }]
+ * (loose: a file among others in its folder, not a folder of its own).
  * o: { library, media, builtIn } (the folders, when they are not the head unit's).
  */
 function list(o) {
