@@ -1,6 +1,6 @@
 {
   "name": "ps1-idrive",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "PlayStation games on the BMW iDrive 7 (MGU) head unit: an app on the idrive7-apps kit, and a loader tool that keeps the games and runs the emulator (PCSX-ReARMed) natively.",
   "private": true,
   "license": "SEE LICENSE IN NOTICE",

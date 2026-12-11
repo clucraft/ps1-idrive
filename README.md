@@ -22,6 +22,28 @@ No game and no BIOS comes with it, except Pad Test, a small test program written
 - **What a game is:** one `.zip` of a game (unpacked on the head unit), a `.chd`, a `.pbp`, or a `.cue` picked together with its `.bin` files. Several discs in one `.zip`, or picked together, are one game; the disc is changed on the *Games* tab.
 - **A BIOS is not needed.** The emulator has a stand-in of its own. A real one (a `.bin` of exactly 512 KB, such as `scph1001.bin`, sent like a game) is kept and used from then on, and some games need it.
 - Nothing is taken that would leave the head unit's disk with less than 512 MB free.
+- **Covers** (since app and loader 0.2.0): see [The games screen](#the-games-screen).
+
+### The games screen
+
+![The games as a shelf of cards with their covers: the one played last in a wide card at the left with Continue, Start over and its disc, more cards to its right, the letters the titles begin with under them, four touch buttons at the bottom](docs/tabs-games.png)
+
+*The games screen as the app draws it for the head unit's 1920 x 720 screen (its own drawing code, played into the kit's software canvas on a PC). The games and covers in these pictures are made up for them.*
+
+Since 0.2.0 the games are **a shelf of cards**, each with its cover. The one played last comes first, then every game by title. It is the screen the NES and SNES apps have too.
+
+- **The card in focus is the wide one at the left:** the cover, the game's name, what is kept of it (a saved game, a memory card), where it is, how many discs and how big, and its buttons, ***Continue*** or ***Play***, ***Start over*** for a game that has a place to carry on from, and, for a game of several discs while it is in the emulator, ***Disc 1 of 2***, which puts the next disc in. The cards after it follow to the right; under them, which card of how many, and the letters the titles begin with.
+- **Steering:** turn the controller, or push it right and left, to go along the shelf; press to play; push down for the card's other buttons, up for the tabs. A gamepad's D-pad and Cross (an Xbox pad's A) do the same, L1 and R1 change tabs. A finger has the four buttons under the page: the next tab, a card back, a card on, play. (The page itself takes no touch: the head unit gives a drawn screen none.)
+- **A cover is a small PNG named like its game,** and like the games it is the loader's to keep. It gets to the car in two ways:
+  - **From the phone, after the game.** The page that sends games looks each one's box art up by its name in the [libretro thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) collection on GitHub, **on the phone's own connection: the car fetches nothing and needs no internet.** Collections name their files the way that collection does (`Game Name (USA).chd`, `Game Name (USA) (Disc 1).chd`), so most are found. For one that is not, or when the phone has no internet while it is on the car's Wi-Fi, *Pick a picture* on the page takes any picture on the phone. The switch *Find covers by name* on the page turns the lookup off. The phone makes the picture as small as the card shows it (256 pixels) before it sends it.
+  - **On a USB stick,** a `.png` with the game's name beside its file (`Game Name (USA).png`), or in the game's folder (named as the folder, or `cover.png`), up to 2 MB and 1024 pixels each way. The app makes it small each time it first shows it; nothing is written to the stick or the car for it.
+- **A game without a cover has a tile of its own,** a pattern and colours made from its name, so the shelf never has a hole. The setting *Game covers* off gives every game its tile.
+- Covers live in `covers/` in the loader's library, 16 MB of them at most, and go when their game is removed on the phone's page. The app asks the loader for a game's cover when its card comes on screen.
+
+| | |
+|---|---|
+| ![Add games: the code to scan, a game on its way, and what came in](docs/tabs-add.png) | ![The settings in two columns, by group](docs/tabs-settings.png) |
+| *Add games*: the code to scan, a game on its way, and what came in, with its cover or without. | *Settings*: by group; push left or right, or press, to change one. |
 
 ### Controls
 
@@ -65,7 +87,7 @@ On the car's speakers, in place of the radio while a game runs. The setting *Sou
 ### Saves
 
 - **A memory card for each game**, kept beside the games: the plain 128 KB file every PlayStation emulator reads (`saves/<Game>.mcd`). It is written a moment after the game writes to it.
-- **Where the game was left** is kept too: when you leave the game, every two minutes of play, and when the loader is asked to stop. *Continue* carries on there; *Start over* on the *Games* tab does not. (What a head unit leaves a running game time for when the car is switched off is not known: at worst the last two minutes are lost, and never the memory card.)
+- **Where the game was left** is kept too: when you leave the game, every two minutes of play, and when the loader is asked to stop. *Continue* carries on there; *Start over*, on the game's card, does not. (What a head unit leaves a running game time for when the car is switched off is not known: at worst the last two minutes are lost, and never the memory card.)
 - They are in the loader's folder, not the app's, so an app that crashes does not lose them.
 
 ### Settings
@@ -88,6 +110,7 @@ On the car's speakers, in place of the radio while a game runs. The setting *Sou
 | Console BIOS | a real one when there is one | or always the emulator's stand-in |
 | Processor emulation | recompiler | the interpreter is very slow: for a game that misbehaves |
 | Add games over the Wi-Fi the car is on | on | off: only the car's own Wi-Fi |
+| Game covers | on | off: a tile for every game |
 
 ## How it works
 
@@ -116,6 +139,7 @@ The app connects to the loader's socket and asks for a game by an id out of the 
 - **The real emulator** (PCSX-ReARMed 73926073, lightrec): Pad Test through the loader at 60 pictures a second of 320 x 240, with sound, a held button changing the picture, the memory card written, the game's place saved and found again. Its self-check takes about 90 ms for 2 s of Pad Test on this PC: 22 times a PlayStation's speed, on a processor several times the head unit's.
 - **A disc**: Pad Test on a disc image the tests make ([`tools/disc.js`](tools/disc.js): a `.cue` and its `.bin`) starts from the disc's own boot file and plays; two such discs as one game, and the disc changed while it runs.
 - **A `.chd`**: the same disc compressed as a CHD of a CD ([`tools/chd.js`](tools/chd.js): hunks of eight sectors packed with zlib, the compressed map, the track's description) plays through the loader, the reader checking every hunk's checksum. By hand, once: the same with the hunks packed with LZMA, which is what chdman uses for a game's data as a rule (Python's `lzma` did the packing). Both are CHDs this project wrote from the format, not files chdman wrote.
+- **The shelf and the covers** (app and loader 0.2.0, 2026-12-11; a Linux container, as root, x86-64): 64 checks pass on Node 8.17 and on Node 22, the real emulator among them (the Windows runs above are from before and were not made again). New among them: a PNG of every kind read to the same pixels, and ones that lie about their size refused (64 MB packed into 64 KB is given up on at once); a cover sent to the loader's page arriving in the library, what is no cover refused, a cover going with its game; the loader saying which games have a cover or brought a picture on their stick; the app asking for one, and the helper that reads it handing over a plain PNG file and nothing else; the shelf's steering and what it draws where. **The pictures above** are the app's own drawing code played into the kit's software canvas, not the car's renderer: its fonts and its GPU may place a line differently. **The app in the kit's emulator,** with the loader beside it: games and covers sent through the loader's page arriving on *Add games* and on the shelf, the covers fetched from the loader as the cards came on screen. (A game was not played there: this container runs as root, and the emulator will not run a game as root.) **The phone's page** was run in a desktop Chromium acting as a phone, with the cover collection stood in for: a game sent and its cover found under its first disc's name, a sheet and its track sent as one game and looked up once, no cover found, one picked by hand, one taken out again, a game removed with its cover. **Not tried: a real phone (iPhone Safari above all), the real collection from a phone on the car's Wi-Fi, and anything on a car.**
 - **The app in the kit's emulator** (`npm run emu`): the menu, the three tabs, Pad Test from the list at "60 of 60 a second, 3% of a core", the QR code on *Add games*, the phone's page opened in a browser at a phone's size, and all four picture widths.
 
 What has **not** run anywhere:
@@ -222,17 +246,22 @@ app/                  the app (Node 8): main.js and its parts
   picture.js            the picture's widths
   pad.js controls.js    the gamepad and the iDrive controller as a PlayStation pad
   tabs.js phone.js qr.js  the drawn tabs, the phone's page, the QR code
+  cards.js covers.js png.js addpage.js   the games' cards and their covers, the page "Add games"
+                        (tabs.js, covers.js, png.js and addpage.js are the same files in the NES and SNES apps)
   sound.js caraudio.js  the sound's way to the loader, and the car's speakers
 core/                 the emulator's frontend (ps1_core.c) and its build (build.js)
 loader/               the PS1 game loader, as the Store installs it
   service.js page.js games.js unzip.js core.js pad.js sound.js nft.js
+  covers.js pictures.js the games' covers: what is taken for one, and the helper that reads one for the app
   ps1-core              the emulator (built from vendor/pcsx_rearmed and core/)
   ps1-usbpipe ps1-sound the gamepad's reader and the sound's player (src/)
   games/Pad_Test.exe    the one game the project carries (padtest/)
 padtest/              Pad Test's source
 store/                the app's package for the MGU Store
 test/                 the tests, and the stand-ins they use
-tools/                setup, the emulator, builds
+tools/                setup, the emulator, builds; shots.js draws the pictures of the games screen in docs/
+                      with the app's own code (sample/ has the made-up games and covers in them)
+docs/                 those pictures
 vendor/idrive7-apps   the app kit (submodule)
 vendor/pcsx_rearmed   PCSX-ReARMed (submodule, unchanged)
 mgu-repo.json         what the MGU Store reads

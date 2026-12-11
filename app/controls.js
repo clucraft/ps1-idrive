@@ -40,8 +40,9 @@ const DIR = { 1: BTN.UP, 2: BTN.UP, 4: BTN.RIGHT, 5: BTN.RIGHT, 7: BTN.DOWN, 8: 
 const BY_NAME = { cross: BTN.CROSS, circle: BTN.CIRCLE, square: BTN.SQUARE, triangle: BTN.TRIANGLE, l1: BTN.L1, r1: BTN.R1, l2: BTN.L2, r2: BTN.R2,
     start: BTN.START, select: BTN.SELECT, none: 0 };
 const BAR = { BTN_SELECT: BTN.SELECT, BTN_START: BTN.START, BTN_CIRCLE: BTN.CIRCLE, BTN_CROSS: BTN.CROSS };
-// the same four while the tabs show: up, down, choose, the next tab (main.js draws them so)
-const BAR_NAV = { BTN_START: { push: 'N' }, BTN_CIRCLE: { push: 'S' }, BTN_CROSS: { press: true }, BTN_SELECT: { tab: 1 } };
+// the same four while the tabs show, as they lie on the screen: the next tab, a step back, a step on, choose
+// (tabs.js draws them so; the NES and SNES apps have them in the same places)
+const BAR_NAV = { BTN_START: { tab: 1 }, BTN_CIRCLE: { step: -1 }, BTN_CROSS: { step: 1 }, BTN_SELECT: { press: true } };
 const PUSHED = { [BTN.UP]: 'N', [BTN.RIGHT]: 'E', [BTN.DOWN]: 'S', [BTN.LEFT]: 'W' };
 const TAPPED = [BTN.CROSS, BTN.CIRCLE, BTN.SQUARE, BTN.TRIANGLE, BTN.L1, BTN.R1, BTN.L2, BTN.R2, BTN.START, BTN.SELECT];
 const TAP = 5, GAP = 4, QUEUE = 6;         // frames held, frames let go, taps waiting at most

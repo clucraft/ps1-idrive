@@ -17,6 +17,7 @@ A service for the head unit that does for the [PS1 app](../README.md) what an ap
 2. **Restart the head unit once** (the Store's Settings → Restart head unit). The loader's socket is made at a start, and the head unit only then knows the loader's programs as ones that may stop without the unit restarting.
 3. In the PS1 app, **Add games**: with the phone on the same Wi-Fi as the car, scan the code and pick a game's files. That is the Wi-Fi the car has joined (your home Wi-Fi, the phone's own hotspot), or the car's own (wireless CarPlay, the car's hotspot).
 4. A game is big: keep the phone's page open until it says the game is in the car. The car's screen shows how far it is.
+5. **Its cover** (since 0.2.0): once the game is in the car the page looks its box art up by its name and sends it after. A game it finds none for has *Pick a picture*, which takes any picture on the phone, and *Find cover* to look again; the switch *Find covers by name* at the top turns the lookup off. See [A game's cover](#a-games-cover).
 
 Or put the games on a USB stick, in a folder `ps1` (or `psx`, `playstation`): they are played from the stick and never copied.
 
@@ -40,16 +41,18 @@ A file is believed by what it begins with, not by its name. A bare `.bin` or `.i
 | `…/library/saves/<Game>.mcd` | its memory card: the plain 128 KB file every PlayStation emulator reads |
 | `…/library/saves/<Game>.state` | where it was left |
 | `…/library/bios/` | BIOS files, if you sent one |
+| `…/library/covers/<Game>.png` | its cover, as the phone's page sent it |
 | `/media/<stick>/ps1/` | a USB stick's games: read, never written |
 
-All of it belongs to the user `nobody`. Taking a game out on the phone's page removes its files and where it was left; its memory card stays. Nothing is begun that would leave the head unit's disk with less than 512 MB free. Expect removing the loader in the Store to take that folder with it, games and memory cards included (not tried on a car): copy the `saves` folder off first if the memory cards matter.
+All of it belongs to the user `nobody`. Taking a game out on the phone's page removes its files, its cover and where it was left; its memory card stays. Nothing is begun that would leave the head unit's disk with less than 512 MB free. Expect removing the loader in the Store to take that folder with it, games and memory cards included (not tried on a car): copy the `saves` folder off first if the memory cards matter.
 
 ## What runs, and as whom
 
 | | runs as | does |
 |---|---|---|
 | `service.js` | root | answers the PS1 app on its socket; puts the page's port into the firewall and takes it out; starts the others |
-| `page.js` | `nobody` | listens on the Wi-Fi while *Add games* is up; checks and writes the games |
+| `page.js` | `nobody` | listens on the Wi-Fi while *Add games* is up; checks and writes the games, and their covers |
+| `pictures.js` | `nobody` | reads a game's cover for the app, when its card comes on screen |
 | `ps1-core` | `nobody` | the emulator, one process a game; talks to the app on the app's own connection |
 | `ps1-usbpipe` | the PS1 app's user, in the group of the head unit's USB devices | passes a gamepad's USB packets on |
 | `ps1-sound` | `nobody`, in the group of the head unit's sound devices | plays a game's sound into the head unit's sound mixer |
@@ -62,6 +65,20 @@ All of it belongs to the user `nobody`. Taking a game out on the phone's page re
 - **A game is named by an id out of the loader's own list**, never by a path from a request. The options the app may set are the emulator's own (`pcsx_rearmed_…`) with plain values, and nothing else is passed on.
 - **It cannot restart the head unit by crashing.** No core file reaches the head unit's crash handler (`LimitCORE=1`, and the emulator refuses to dump one), the three programs are named in `crashNames`, and a service that keeps failing is given up on after ten starts in ten minutes.
 - **It stays out of the way**: `Nice=10`, at most two of the head unit's four cores (`CPUQuota=200%`), 384 MB of memory.
+
+## A game's cover
+
+The app shows its games as cards with their covers (the PS1 app from 0.2.0). A cover is a PNG named like its game, in `covers/` in the library.
+
+- **The phone does the looking, not the car.** The page asks `raw.githubusercontent.com` for `libretro-thumbnails/Sony_-_PlayStation/master/Named_Boxarts/<the game's name>.png`: under the game's own name, under that with `(Disc 1)` (a game of several discs is there under its first), and under its title with the usual region endings (`(USA)`, `(World)`, `(Europe)`, `(Japan)`, `(USA, Europe)`). That is the [libretro thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) collection, named the way game collections name their files. **The head unit makes no request to anyone**; a phone that has no internet while it is on the car's Wi-Fi finds none, and says so. What the phone sends to GitHub is the names of the games it looks up.
+- **The phone makes it small:** 256 pixels each way at most, which is the size the app shows it at (the head unit draws a picture without smoothing), and sends it as a PNG, 320 KB at most.
+- **What the page takes** (`covers.js`): a PNG by its signature, its header and the layout of its parts; 8 bits a channel, RGB or RGBA, not interlaced, 256 pixels each way at most, 320 KB at most; for a game the page has saved, under that game's name with `.png` (the name its memory card is kept under); 16 MB of covers in all. Written as `nobody`, to a temporary name first, never through a link someone left there. It does not unpack the picture. The app does, when it shows it, and gives up as soon as more comes out than the header's 256 x 256 allows (`app/png.js`), so a picture that lies about its size costs a refusal and no memory.
+- **A game on a USB stick may bring its own:** a `.png` with the game's name beside its file, or in the game's folder (named as the folder, or `cover.png`), 2 MB at most. It is read where it is; the app makes it small.
+- **How the app gets one:** the library is `nobody`'s and the app is another user, so the app asks the service (`{"cmd":"cover","id":…}`, the id out of the loader's own list), and the service has a helper read the file: `pictures.js`, started as `nobody` like the page and the emulator, and gone a minute after the last picture. It hands over a plain file that begins as a PNG does, never one behind a link, and no more than it is told. The service, which is root, reads no picture itself.
+- **The page's own rules** (its Content-Security-Policy) let it reach itself and `raw.githubusercontent.com`, show pictures from itself and from the phone, and nothing else.
+- **It goes with its game:** removing a game on the page removes its cover; *No cover* beside a game that has one removes the cover alone, and *Change cover* puts another in its place.
+
+What has run, on a PC (2026-12-11, Linux): the routes, the refusals, the loader's list and the helper in the tests, against the real page over HTTP and the real service over its socket; games and covers sent to this loader beside the app in the kit's emulator, arriving on the app's shelf. The page itself was run in a desktop Chromium acting as a phone, with the collection stood in for: a cover found under a game's first disc's name, none found, one picked by hand, one taken out again, a game removed with its cover. The collection's address and that it answers a page on another site were checked by hand. **No real phone has opened this page with covers, the helper has not run as `nobody` on a head unit, and nothing of the covers has run on a car.**
 
 ## The emulator
 
