@@ -30,8 +30,9 @@
  * loader (Pad Test). A game of several discs is one game; its disc is changed on the tab "Games".
  *
  * Controls: a USB gamepad is how this is played (setting "USB gamepad", on at first; pad.js; the PS1 game
- * loader reads it): an Xbox pad's buttons, triggers and sticks are the PlayStation pad's, by where they are, and
- * both sticks pressed in together, or the Xbox button, leave the game for the list of games. The iDrive
+ * loader reads it): an Xbox pad's buttons, triggers and sticks are the PlayStation pad's, by where they are, a
+ * PlayStation 5 pad's are its own, and both sticks pressed in together, or the Xbox or PS button, leave the game
+ * for the list of games. The iDrive
  * controller (controls.js) gives one direction at a time, one held button and taps: push for the D-pad, press and
  * the two turn directions for buttons the settings name; Start, Circle, Cross and Select are also buttons on the
  * touchscreen, beside the picture (those of them that have room there). That steers the tabs and is enough for a slow game, and for little else.
@@ -246,7 +247,7 @@ mgu.run({
         // A USB gamepad (setting "USB gamepad"): the PS1 game loader reads it while the game's screen shows (pad.js).
         // On the tabs its D-pad moves as the controller's pushes do, A chooses, LB and RB go to the tab to the
         // left and right. In a game everything on it is the game's: both sticks pressed in together, or the Xbox
-        // button, leave it for the list of games.
+        // button (a PlayStation 5 pad's PS button), leave it for the list of games.
         let padWas = 0, again = null;            // the pad's buttons before; a direction held: { ev, bit, at: when it moves on }
         const padSteer = (b) => {
             const down = b & ~padWas;
@@ -364,8 +365,9 @@ mgu.run({
         function panel(r, right, btns) {
             const x = HMI7.btn.x, w = right - x - 40, f = figures;
             r.text(fit(r, game.title, 46, 'bold', w), x, 92, 46, C.text, { font: 'bold', literal: true });
-            const rows = (pad.name ? [['Gamepad', 'A Cross, B Circle, X Square, Y Triangle'], ['Leave', 'Both sticks pressed in, or BACK']]
-                : [['Gamepad', settings.get('pad') === false ? 'Switched off (Settings)' : 'None: plug in an Xbox pad on a cable'], ['Push', 'D-pad'], ['Press', NAMES[settings.get('press')] || 'Cross'],
+            const rows = (pad.name ? (pad.sony ? [['Gamepad', 'PS5 pad: its buttons are the game\'s'], ['Leave', 'The PS button, or BACK']]
+                : [['Gamepad', 'A Cross, B Circle, X Square, Y Triangle'], ['Leave', 'Both sticks pressed in, or BACK']])
+                : [['Gamepad', settings.get('pad') === false ? 'Switched off (Settings)' : 'None: an Xbox or PS5 pad on a cable'], ['Push', 'D-pad'], ['Press', NAMES[settings.get('press')] || 'Cross'],
                     ['Turn right', NAMES[settings.get('turnR')] || null], ['Turn left', NAMES[settings.get('turnL')] || null], ['BACK', 'Menu (the game is kept)']])
                 .concat([['Disc', emu && emu.info && emu.info.discs > 1 ? (emu.info.disc + 1) + ' of ' + emu.info.discs + ' (changed on the tab "Games")' : null], ['Sound', soundSays()],
                     ['Speed', f && f.run ? Number(f.fps).toFixed(0) + ' of ' + Number(f.want).toFixed(0) + ' a second, ' + (f.busy | 0) + '% of a core' + (f.lost ? ', ' + f.lost + ' not shown' : '') : 'measuring...']]).filter((q) => q[1]);
@@ -554,7 +556,7 @@ mgu.run({
             });
             if (r.w - end < 560) return;
             r.text('Controller: turn or push to move, press to choose', end + 36, top + 38, 24, C.dim);
-            r.text(pad.name ? 'Gamepad: D-pad and A; LB and RB for the tabs' : 'BACK: the menu. Games want a USB gamepad', end + 36, top + 78, 24, C.dim);
+            r.text(pad.name ? (pad.sony ? 'Gamepad: D-pad and Cross; L1 and R1 for the tabs' : 'Gamepad: D-pad and A; LB and RB for the tabs') : 'BACK: the menu. Games want a USB gamepad', end + 36, top + 78, 24, C.dim);
         }
         /** a frame of the game's screen while it shows the tabs (render) */
         function tabsFrame() {

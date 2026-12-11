@@ -1,35 +1,39 @@
 'use strict';
 /**
  * A gamepad plugged into this computer, read as the PS1 game loader reads one on the head unit
- * (loader/pad.js and loader/ps1-usbpipe): its buttons as they change, as the pad's own and as the PS1 pad's.
+ * (loader/pad.js and loader/ps1-usbpipe): its buttons as they change, as the pad's own and as the PlayStation
+ * pad's the game gets. An Xbox One or Series pad, or a PlayStation 5 pad (DualSense), on a cable.
  *
  *   node tools/pad-try.js [--seconds 60] [--idle 20] [--raw] [--state]
  *                                    --raw: every packet the pad sends, too
- *                                    --state: the whole pad, too, which the PS1 app does not get: both sticks,
- *                                             the triggers, the sticks pressed in (loader/pad.js, "state")
+ *                                    --state: the whole pad, too: both sticks and the triggers as numbers
+ *                                             (loader/pad.js, "state")
  *                                    --idle: ends once the buttons, pressed at least once, rest this long
  *
  * tools/emu.js --pad uses the same pad for the emulator's app (forLoader() below).
  *
  * The pad must have no kernel driver, as on the head unit, and ps1-usbpipe must be allowed to open it:
  *
- *   Windows  Hand the pad to WSL 2, whose kernel has no driver for it, with usbipd-win
- *            (https://github.com/dorssel/usbipd-win):
+ *   Windows  Hand the pad to WSL 2 with usbipd-win (https://github.com/dorssel/usbipd-win); the hardware id is
+ *            045e:02ea for an Xbox One S pad, 054c:0ce6 for a DualSense ("usbipd list" shows it):
  *              usbipd bind --force --hardware-id 045e:02ea    once, as administrator
  *              usbipd attach --wsl --hardware-id 045e:02ea    each time, with WSL running
  *            ps1-usbpipe then runs in WSL, as root. An Xbox One S pad needs the --force: without it the pad was
  *            in WSL for half a second each time and gone again. Windows has no use of a pad bound that way,
  *            until "usbipd unbind --hardware-id 045e:02ea" (as administrator) gives it back.
- *   Linux    The kernel's own driver (xpad) has the pad: take it away first, and run this as root:
- *              echo -n '<bus>-<port>:1.0' > /sys/bus/usb/drivers/xpad/unbind
+ *            (WSL's kernel has no driver for an Xbox pad. Whether it has one for a DualSense's buttons was not
+ *            tried: if this finds no pad that is free, that is why, and Linux's way below is the way.)
+ *   Linux    The kernel's own driver has the pad: take it away first, and run this as root:
+ *              echo -n '<bus>-<port>:1.0' > /sys/bus/usb/drivers/xpad/unbind       an Xbox pad
+ *              echo -n '<bus>-<port>:1.3' > /sys/bus/usb/drivers/usbhid/unbind     a DualSense
  */
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const pads = require(path.join(ROOT, 'loader', 'pad'));
-const { PAD, toNes } = require(path.join(ROOT, 'app', 'pad'));
-const { BTN } = require(path.join(ROOT, 'app', 'ps1-core'));
+const { toPs1 } = require(path.join(ROOT, 'app', 'pad'));
+const PS1 = require(path.join(ROOT, 'app', 'corelink')).PAD;
 
 const WSL = process.platform === 'win32';
 const SYS = '/sys/bus/usb/devices';
@@ -85,11 +89,18 @@ function main() {
     console.log('pad-try: press its buttons; ' + SECONDS + ' seconds, or Ctrl-C');
 
     let changes = 0, changedT = 0, stop = null;
-    const told = (b) => { changes++; changedT = Date.now(); console.log(stamp() + 'pad: ' + names(b, PAD) + '    PS1: ' + names(toNes(b), BTN)); };
+    // the pad's own buttons (the left stick counted as the D-pad, as the tabs have it), and what the game gets:
+    // the buttons as they are pressed, and the triggers as L2 and R2 (app/pad.js)
+    let latest = null, shown = null, own = 0, said = '';
+    const show = () => {
+        const game = toPs1(latest ? latest.buttons : own, latest ? latest.lt >> 2 : 0, latest ? latest.rt >> 2 : 0);
+        const s = 'pad: ' + names(own, pads.PAD_FULL) + '    PS1: ' + names(game, PS1);
+        if (s !== said) { said = s; changes++; changedT = Date.now(); console.log(stamp() + s); }
+    };
+    const told = (b) => { own = b; show(); };
     const done = (why, code) => { console.log('pad-try: ' + why + '; the buttons changed ' + changes + ' time(s)'); process.exit(code); };
     // the whole pad, ten times a second at most: a stick on its way tells a hundred
-    let latest = null, shown = null;
-    const whole = (s) => { latest = s; changedT = Date.now(); };
+    const whole = (s) => { latest = s; changedT = Date.now(); show(); };
     if (STATE) {
         setInterval(() => {
             if (!latest || latest === shown) return;
@@ -101,12 +112,12 @@ function main() {
     if (IDLE > 0) setInterval(() => { if ((changes || shown) && Date.now() - changedT > IDLE * 1000) stop(); }, 500);
 
     if (!RAW) {
-        const reader = pads.open(dev, { pipe, env: process.env, log: (s) => console.log('         ' + s), onButtons: told, onState: STATE ? whole : null, onClose: (why) => done(why, 1) });
+        const reader = pads.open(dev, { pipe, env: process.env, log: (s) => console.log('         ' + s), onButtons: told, onState: whole, onClose: (why) => done(why, 1) });
         stop = () => { reader.close(); setTimeout(() => done('done', 0), 300); };
         return;
     }
     // every packet, and what loader/pad.js makes of it
-    const gip = new pads.Gip(dev);
+    const gip = dev.kind === 'dualsense' ? new pads.DualSense() : new pads.Gip(dev);
     const child = spawn(pipe[0], pipe.slice(1).concat([dev.node, String(dev.iface), dev.epIn.toString(16), dev.epOut.toString(16), String(dev.packet)]), { stdio: ['pipe', 'pipe', 'inherit'] });
     const send = (list) => list.forEach((b) => { console.log(stamp() + '-> ' + b.toString('hex')); child.stdin.write(b.toString('hex') + '\n'); });
     let text = '', buttons = 0, packets = 0;
@@ -122,8 +133,8 @@ function main() {
             console.log(stamp() + '<- ' + line);
             const r = gip.packet(Buffer.from(line, 'hex'));
             if (r.send) send(r.send);
+            if (r.state) whole(r.state);
             if (r.buttons !== undefined && r.buttons !== buttons) { buttons = r.buttons; told(buttons); }
-            if (STATE && r.state) whole(r.state);
         }
     });
     child.on('close', (code, signal) => done((code === 1 ? 'the pad is gone' : 'ps1-usbpipe ended (' + (signal || code) + ')') + ', ' + packets + ' packet(s) from the pad', code ? 1 : 0));

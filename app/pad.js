@@ -16,6 +16,8 @@
  *   onButtons(buttons)   the gamepad's own buttons (XPAD masks, the left stick counted as the D-pad): for the tabs
  *                        (tabs.js), and for the way out of a game, which no PlayStation button can be
  *   pad.name             the pad's name while one is plugged in, else null
+ *   pad.sony             true while that pad is a PlayStation 5 pad (DualSense): the loader tells it in the Xbox
+ *                        pad's terms, by position, so Cross is Cross again here and nothing below changes for it
  *
  * Xbox pad -> PlayStation pad, by where a button is: the two pads have the same shape, and every button of the
  * one has its place on the other.
@@ -80,9 +82,13 @@ class Pad {
         this.buttons = 0;
         this.last = null;               // the loader's last word of the pad: { buttons, state }
         this.name = null;
+        this.kind = null;               // what the loader calls the pad that is plugged in: 'gip' (an Xbox pad), 'dualsense'
         this.given = false;             // the loader cannot read this pad: not asked again
         this.said = '';
     }
+
+    /** a PlayStation pad is plugged in: its buttons have the game's own names (for what the screen says) */
+    get sony() { return this.name !== null && this.kind === 'dualsense'; }
 
     _say(s) { if (s !== this.said) { this.said = s; this.log.info('gamepad: ' + s); } }
 
@@ -158,6 +164,7 @@ class Pad {
                 }
                 if (!p || !p.on) continue;
                 this.name = typeof p.name === 'string' ? p.name : null;
+                this.kind = typeof p.kind === 'string' ? p.kind : null;
                 this._say(this.name ? this.name + ' plugged in' : 'none plugged in');
                 this._take(this.name ? { buttons: p.buttons | 0, state: p.state && typeof p.state === 'object' ? p.state : null } : null);
             }

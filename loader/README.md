@@ -5,7 +5,7 @@ A service for the head unit that does for the [PS1 app](../README.md) what an ap
 - It **keeps the games**: a PlayStation game is a disc of hundreds of megabytes, and an app's own folder is small and is emptied when the app crashes. The loader has a folder of its own, and reads games from a USB stick where they are.
 - It **runs the emulator**, `ps1-core`: PCSX-ReARMed with the lightrec recompiler, built as one program. The app shows its pictures, sends it the gamepad and passes its sound on.
 - It **takes games from a phone**: *Add games* in the app shows a QR code; the phone opens a page and picks the files.
-- It **reads a USB gamepad** (an Xbox pad on a cable) and **plays the sound**, as the NES and SNES game loaders do.
+- It **reads a USB gamepad** (an Xbox pad or a PS5 pad on a cable) and **plays the sound**, as the NES and SNES game loaders do.
 
 > **Not on a car yet.** Everything here has run on a PC only (see [What has run where](../README.md#what-has-run-where)). The parts it shares with the NES and SNES game loaders (the page and its firewall rule, the gamepad, the sound, the units) have run on one car in those projects. The emulator has never run on a head unit.
 
@@ -81,6 +81,8 @@ ps1-core --system DIR --game FILE [--card FILE] [--state FILE] [--resume] [--var
 ## A USB gamepad, and the sound
 
 Both are the NES and SNES game loaders' (their READMEs have the detail): the head unit's kernel has no gamepad driver, so `ps1-usbpipe` passes the packets of an Xbox One or Series pad on a cable through usbfs and `pad.js` knows what they mean; an app has no sound device, so `ps1-sound` plays what the app passes on into the head unit's mixer (`plug:smartx:CarLifeMedia_CF_48_STEREO`), and the app asks the head unit's audio manager for the speakers.
+
+**A PlayStation 5 pad** (DualSense, DualSense Edge; since 0.1.1) is read the same way, through the same `ps1-usbpipe`: on a cable it is a HID device, and the loader reads the one interface of class `03` that Sony's vendor and product numbers (`054c:0ce6`, `054c:0df2`) mark as its buttons. Nothing is sent to it, and its other three interfaces (a headset's, USB audio) are not opened. Its report is told to the app in the Xbox pad's terms, by position, so the app needs to know only what to call the buttons on the screen. No such pad has been plugged in anywhere yet: the layout is the Linux kernel's (`drivers/hid/hid-playstation.c`).
 
 What a PlayStation changes: the app is told **the whole pad**: both sticks and both triggers, not only the buttons, at most every 4 ms; and the sound is the emulator's 44100 samples a second.
 

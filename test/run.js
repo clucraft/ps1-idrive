@@ -763,7 +763,7 @@ const zipOf = (files) => {
                 await until('its buttons', () => seen.length >= 6);
                 assert.deepStrictEqual(seen.slice(0, 6), [PAD.CROSS + ' 0 0 0 0', PAD.LEFT + ' 0 0 0 0', PAD.SQUARE + ' ' + 117 * 258 + ' 0 0 0', (PAD.L2 | PAD.R2) + ' 0 0 -32768 -32766', PAD.START + ' 0 0 0 0', '0 0 0 0 0']);
                 assert.deepStrictEqual(own.slice(0, 6), [XPAD.A, XPAD.LEFT, XPAD.RIGHT | XPAD.X, 0, XPAD.START, 0], 'the pad\'s own buttons, for the tabs: the left stick is the D-pad there');
-                assert.strictEqual(pad.name, 'Controller');
+                assert.deepStrictEqual([pad.name, pad.kind, pad.sony], ['Controller', 'gip', false]);
                 const log0 = lines(padLog);
                 assert.strictEqual(log0[0], 'args /dev/bus/usb/001/004 0 82 2 64', 'what the program is started with');
                 assert.deepStrictEqual(log0.slice(1, 5), ['out 0520000100', 'out 0520010f06', 'out 0a200203000114', 'out 062003020100'], 'what switches the pad on');
@@ -783,6 +783,103 @@ const zipOf = (files) => {
                 pad.stop();
                 assert.strictEqual(seen[seen.length - 1], '0 0 0 0 0', 'a button held when the screen goes is let go');
                 await until('the loader letting go', () => padService.status().pad.on === false && lines(padLog).indexOf('end') >= 0);
+            });
+        } finally {
+            pad.stop();
+            padService.stop(0);
+        }
+    }
+
+    /* ---------- a PlayStation 5 pad (DualSense) on a cable: found on the bus, its report read, and through the loader to the app ---------- */
+    {
+        const F = loader.pad.PAD_FULL;
+        /** a DualSense's report: both sticks and the triggers (0 to 255), then its three bytes of buttons (the first with the D-pad's number, 8 for nothing) */
+        const report = (lx, ly, rx, ry, l2, r2, b8, b9, b10) => { const d = Buffer.alloc(64); d[0] = 0x01; d[1] = lx; d[2] = ly; d[3] = rx; d[4] = ry; d[5] = l2 || 0; d[6] = r2 || 0; d[7] = 0x5a; d[8] = b8; d[9] = b9 || 0; d[10] = b10 || 0; return d; };
+        const still = (b8, b9, b10) => report(128, 128, 128, 128, 0, 0, b8, b9, b10);
+        const dev = { kind: 'dualsense', node: '/dev/bus/usb/001/005', iface: 3, epIn: 0x84, epOut: 0x03, packet: 64, vid: 0x054c, pid: 0x0ce6, name: 'DualSense Wireless Controller' };
+        await check('ps5 pad: found on the USB bus by its buttons\' interface, its headset\'s left alone; an Xbox pad is found as before; a pad a driver has, a keyboard and another Sony device are not taken', () => {
+            // what sysfs lists: the files' texts, the folders' entries, and which interfaces a kernel driver has
+            const files = {}, dirs = {}, driven = {}, SYS = '/sys/bus/usb/devices';
+            const usb = (name, bus, num, vid, pid, product) => { const d = SYS + '/' + name; files[d + '/busnum'] = String(bus); files[d + '/devnum'] = String(num); files[d + '/idVendor'] = vid; files[d + '/idProduct'] = pid; files[d + '/product'] = product; };
+            const iface = (name, cls, sub, proto, num, eps, driver) => {
+                const d = SYS + '/' + name;
+                files[d + '/bInterfaceClass'] = cls; files[d + '/bInterfaceSubClass'] = sub; files[d + '/bInterfaceProtocol'] = proto; files[d + '/bInterfaceNumber'] = num;
+                dirs[d] = eps.map((e) => 'ep_' + e[0]).concat(['bInterfaceClass', 'uevent']);
+                eps.forEach((e) => { files[d + '/ep_' + e[0] + '/bEndpointAddress'] = e[0]; files[d + '/ep_' + e[0] + '/bmAttributes'] = e[1]; files[d + '/ep_' + e[0] + '/wMaxPacketSize'] = '0040'; });
+                if (driver) driven[d + '/driver'] = true;
+            };
+            const INT = '03', ISO = '09';
+            // a DualSense: a headset's three interfaces (USB audio), then its buttons with an interrupt endpoint each way
+            usb('1-1', 1, 5, '054c', '0ce6', 'DualSense Wireless Controller');
+            iface('1-1:1.0', '01', '01', '00', '00', []); iface('1-1:1.1', '01', '02', '00', '01', [['01', ISO]]); iface('1-1:1.2', '01', '02', '00', '02', [['82', '05']]);
+            iface('1-1:1.3', '03', '00', '00', '03', [['84', INT], ['03', INT]]);
+            // an Xbox pad: its buttons, and its headset's interface
+            usb('1-2', 1, 6, '045e', '02ea', 'Controller');
+            iface('1-2:1.0', 'ff', '47', 'd0', '00', [['02', INT], ['82', INT]]); iface('1-2:1.1', 'ff', '47', 'd0', '01', [['03', ISO], ['83', ISO]]);
+            // a keyboard; a Sony pad that is not on the list; a DualSense Edge behind a hub; one a kernel driver has (a PC)
+            usb('1-3', 1, 7, '046d', 'c31c', 'USB Keyboard'); iface('1-3:1.0', '03', '01', '01', '00', [['81', INT], ['01', INT]]);
+            usb('1-4', 1, 9, '054c', '09cc', 'Wireless Controller'); iface('1-4:1.3', '03', '00', '00', '03', [['84', INT], ['03', INT]]);
+            usb('2-1.2', 2, 8, '054c', '0df2', 'DualSense Edge Wireless Controller'); iface('2-1.2:1.3', '03', '00', '00', '03', [['84', INT], ['03', INT]]);
+            usb('2-2', 2, 11, '054c', '0ce6', 'DualSense Wireless Controller'); iface('2-2:1.3', '03', '00', '00', '03', [['84', INT], ['03', INT]], true);
+            const names = Object.keys(dirs).map((d) => d.slice(SYS.length + 1)).concat(['usb1', '1-1', '1-0:1.0']);
+            const io = { list: (d) => (d === SYS ? names : dirs[d] || []), read: (f) => (f in files ? files[f] : null), has: (f) => !!driven[f] };
+            assert.deepStrictEqual(loader.pad.find({ sys: SYS, dev: '/dev/bus/usb', io }), [
+                dev,
+                { kind: 'gip', node: '/dev/bus/usb/001/006', iface: 0, epIn: 0x82, epOut: 0x02, packet: 64, vid: 0x045e, pid: 0x02ea, name: 'Controller' },
+                { kind: 'dualsense', node: '/dev/bus/usb/002/008', iface: 3, epIn: 0x84, epOut: 0x03, packet: 64, vid: 0x054c, pid: 0x0df2, name: 'DualSense Edge Wireless Controller' }]);
+        });
+        await check('ps5 pad: its report is read as the kernel\'s driver has it: every button in its place, the D-pad\'s eight ways, the sticks from end to end, the triggers; the PS button is the way out; nothing is sent to it', () => {
+            const ds = new loader.pad.DualSense(), b = (d) => ds.packet(d);
+            assert.deepStrictEqual(ds.start(), [], 'it tells its buttons unasked');
+            // byte 8: Square, Cross, Circle, Triangle above the D-pad's number; byte 9: L1, R1, (L2, R2,) Create, Options, L3, R3
+            [[0x18, 0, F.X], [0x28, 0, F.A], [0x48, 0, F.B], [0x88, 0, F.Y], [8, 0x01, F.L], [8, 0x02, F.R], [8, 0x10, F.SELECT], [8, 0x20, F.START], [8, 0x40, F.LS], [8, 0x80, F.RS]]
+                .forEach((t) => { const r = b(still(t[0], t[1])); assert.deepStrictEqual([r.buttons, r.state.buttons], [t[2], t[2]], 'bytes ' + t[0].toString(16) + ' ' + t[1].toString(16)); });
+            assert.deepStrictEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 15].map((h) => b(still(h)).buttons),
+                [F.UP, F.UP | F.RIGHT, F.RIGHT, F.DOWN | F.RIGHT, F.DOWN, F.DOWN | F.LEFT, F.LEFT, F.UP | F.LEFT, 0, 0], 'the D-pad: 0 is up, then clockwise; 8 and above nothing');
+            // the triggers are numbers (their two bits among the buttons say no more, and are not counted)
+            let r = b(report(128, 128, 128, 128, 255, 85, 8, 0x0c));
+            assert.deepStrictEqual([r.buttons, r.state.lt, r.state.rt, r.state.rt >> 2], [0, loader.pad.TRIGGER_MAX, 341, TRIGGER], 'a third of the way is where the app has L2 and R2');
+            // the sticks: left and up are 0 on the pad; told with right and up the greater numbers, from end to end
+            r = b(report(0, 0, 255, 255, 0, 0, 8));
+            assert.deepStrictEqual([r.state.lx, r.state.ly, r.state.rx, r.state.ry, r.state.buttons, r.buttons], [-32768, 32767, 32767, -32768, 0, F.LEFT | F.UP], 'the left stick is the D-pad too for the tabs, not for the game');
+            r = b(still(8));
+            assert([r.state.lx, r.state.ly, r.state.rx, r.state.ry].every((v) => (v >> 8) === 0 || (v >> 8) === -1) && r.buttons === 0, 'at rest: ' + JSON.stringify(r.state));
+            // the PS button is told as the Xbox button is: among the pad's own buttons, not the game's
+            r = b(still(0x28, 0, 0x01));
+            assert.deepStrictEqual([r.buttons, r.state.buttons, wantsOut(r.buttons), toPs1(r.state.buttons, 0, 0)], [F.A | F.GUIDE, F.A, true, PAD.CROSS]);
+            assert.strictEqual(b(still(8, 0, 0x06)).buttons, 0, 'the touchpad pressed and the microphone\'s button are nothing');
+            // what is not its report of 64 bytes' beginning is left alone
+            const other = still(0x28); other[0] = 0x31;
+            assert.deepStrictEqual([b(other), b(Buffer.from([0x01, 128, 128, 128, 128])), b(null)], [{}, {}, {}]);
+        });
+        const padLog = path.join(tmp, 'ps5.log');
+        // the pad, unasked: Cross; left on the D-pad; the left stick right with Square; both triggers and the right
+        // stick up and left; Options; nothing; the PS button; then it waits to be pulled out
+        const does = ['unasked'].concat([still(0x28), still(6), report(248, 128, 128, 128, 0, 0, 0x18), report(128, 128, 0, 0, 255, 100, 8), still(8, 0x20), still(8), still(8, 0, 0x01)].map((d) => d.toString('hex'))).concat(['pulled']).join(',');
+        const padSaid = [], seen = [], own = [];
+        let plugged = false;
+        const padService = loader.service.createService({ listen: sock('ps5'), nft: null, asSelf: true, exit: false, idleMs: 1e9, soundPipe: null, padScanMs: 40, padFind: () => (plugged ? [dev] : []),
+            padPipe: [process.execPath, path.join(ROOT, 'test', 'fake-usbpipe.js'), padLog, does], padEnv: process.env, log: (s) => padSaid.push(s) });
+        const pad = new Pad({ socket: sock('ps5'), log, onChange: () => seen.push([pad.mask, pad.lx, pad.ly, pad.rx, pad.ry].join(' ')), onButtons: (b) => own.push(b) });
+        try {
+            await check('ps5 pad: plugged in, the loader reads its buttons\' interface and sends it nothing; its buttons, triggers and sticks are the game\'s own in the app, and the app knows it for a PlayStation pad; pulled out, it is gone', async () => {
+                pad.start();
+                await until('the loader\'s answer', () => padService.status().pad.on === true);
+                plugged = true;
+                await until('its buttons', () => seen.length >= 6);
+                assert.deepStrictEqual(seen.slice(0, 6), [PAD.CROSS + ' 0 0 0 0', PAD.LEFT + ' 0 0 0 0', PAD.SQUARE + ' ' + 120 * 258 + ' 258 0 0', (PAD.L2 | PAD.R2) + ' 0 0 -32768 -32766', PAD.START + ' 0 0 0 0', '0 0 0 0 0']);
+                assert.deepStrictEqual(own.slice(0, 6), [XPAD.A, XPAD.LEFT, XPAD.RIGHT | XPAD.X, 0, XPAD.START, 0], 'the pad\'s own buttons, for the tabs');
+                assert.deepStrictEqual([pad.name, pad.kind, pad.sony, padService.status().pad.kind], ['DualSense Wireless Controller', 'dualsense', true, 'dualsense']);
+                await until('the PS button in the app', () => own.indexOf(XPAD.GUIDE) >= 0);
+                assert(wantsOut(own[own.length - 1]) && seen.length === 6, 'the PS button is the way out of a game, and no button of the game\'s');
+                const log0 = lines(padLog);
+                assert.strictEqual(log0[0], 'args /dev/bus/usb/001/005 3 84 3 64', 'what the program is started with: the buttons\' interface and its two endpoints');
+                assert(!log0.some((l) => /^out /.test(l)), 'nothing is sent to the pad: ' + log0.join(' | '));
+                assert(padSaid.some((l) => /gamepad: DualSense Wireless Controller \(054c:0ce6\)/.test(l)), padSaid.join(' | '));
+                plugged = false;
+                fs.writeFileSync(padLog + '.pull', '');
+                await until('the pad gone', () => lines(padLog).indexOf('gone') >= 0 && pad.name === null && padService.status().pad.name === null);
+                assert.deepStrictEqual([pad.sony, padService.status().pad.kind], [false, null]);
             });
         } finally {
             pad.stop();
@@ -1134,6 +1231,18 @@ const zipOf = (files) => {
         const files = ['app', 'loader', 'tools', 'core', 'test'].reduce((all, d) => all.concat(fs.readdirSync(path.join(ROOT, d)).filter((f) => /\.js$/.test(f)).map((f) => path.join(ROOT, d, f))), []);
         assert(files.length > 40, 'only ' + files.length + ' files found');
         files.forEach((f) => { const r = spawnSync(process.execPath, ['--check', f]); assert.strictEqual(r.status, 0, path.relative(ROOT, f) + ': ' + String(r.stderr).split('\n').slice(0, 5).join(' ')); });
+        // ...and every file of the project one of them asks for is there (a tool taken over from a predecessor asked
+        // for one that is not, and nothing said so). The app's "./kit/..." is the kit's, put beside it when it is built.
+        const there = (p) => [p, p + '.js', p + '.json'].some((q) => fs.existsSync(q) && fs.statSync(q).isFile());
+        let asked = 0;
+        files.forEach((f) => {
+            const t = fs.readFileSync(f, 'utf8'), wants = [];
+            t.replace(/require\('(\.\.?\/[^']+)'\)/g, (m, rel) => { if (!/^\.\/kit\//.test(rel)) wants.push(path.resolve(path.dirname(f), rel)); return m; });
+            t.replace(/require\(path\.join\(ROOT, ((?:'[^']+'(?:, )?)+)\)\)/g, (m, parts) => { wants.push(path.join.apply(path, [ROOT].concat(parts.split(/, /).map((s) => s.slice(1, -1))))); return m; });
+            wants.forEach((p) => assert(there(p), path.relative(ROOT, f) + ' asks for ' + path.relative(ROOT, p) + ', which is not there'));
+            asked += wants.length;
+        });
+        assert(asked > 50, 'only ' + asked + ' such files were looked for');
         const texts = files.filter((f) => f !== __filename).concat(['app/app.json', 'loader/component.json', 'mgu-repo.json', 'package.json', 'store/app.json', 'NOTICE', 'README.md', 'loader/README.md', '.gitignore', '.gitattributes', '.gitmodules',
             'loader/systemd/clucraft-ps1-loader.socket', 'loader/systemd/clucraft-ps1-loader.service', 'core/ps1_core.c'].map((f) => path.join(ROOT, f)));
         texts.forEach((f) => { const t = fs.readFileSync(f, 'utf8'); ['clucraft_nes', 'clucraft_snes', 'clucraft-nes-loader', 'clucraft-snes-loader', 'NES_LOADER_SOCK', '"OAA6"', '"OACA"', 'ps19x', 'Ps19x', 'snes9x', '.sfc', 'Super Famicom', 'snes-core', 'nes-usbpipe', 'snes-usbpipe', 'snes-sound'].forEach((w) => assert(t.replace(/SNES_LOADER_SOCK/g, '').indexOf(w) < 0, path.relative(ROOT, f) + ' has "' + w + '" in it')); });

@@ -10,6 +10,10 @@
  * Pads known: Xbox One and Xbox Series pads on a cable, and other makes' pads that speak their protocol
  * ("GIP": an interface of class ff, subclass 47, protocol d0). The packets that switch such a pad on and the
  * layout of its input report are the Linux kernel's (drivers/input/joystick/xpad.c).
+ * And the PlayStation 5's pad on a cable (DualSense, DualSense Edge): a HID device that tells its buttons unasked.
+ * Its report's layout is the kernel's too (drivers/hid/hid-playstation.c). It is told here in the Xbox pad's
+ * terms, by position: Cross is A, Circle B, Square X, Triangle Y, L1 and R1 are L and R, Options is START,
+ * Create is SELECT, the PS button is GUIDE.
  *
  *   find()             the pads plugged in: [{ kind, node, iface, epIn, epOut, packet, vid, pid, name }]
  *   open(dev, opts)    reads one: opts.onButtons(bits) whenever they change, opts.onState(state) whenever
@@ -147,6 +151,59 @@ class Gip {
     }
 }
 
+/* ---------- the PlayStation 5 pad (DualSense) on a cable ---------- */
+/**
+ * On a cable a DualSense is a HID device of four interfaces: three are its headset's (USB audio) and are left
+ * alone, one (class 03) is its buttons. It tells them in report 1, 64 bytes, without anything being sent to it.
+ * The layout is hid-playstation.c's struct dualsense_input_report, which begins at the report's second byte:
+ *   1 2 3 4   the sticks: left x, y, right x, y; 0 to 255, left and up the lesser numbers
+ *   5 6       the triggers L2 and R2, 0 to 255
+ *   7         a count
+ *   8         low half: the D-pad, 0 up and on clockwise to 7, 8 nothing; then Square, Cross, Circle, Triangle
+ *   9         L1, R1, L2, R2 (as buttons), Create, Options, L3, R3
+ *   10        the PS button, the touchpad pressed, the microphone's button
+ * Not seen from a pad yet: this is the kernel's word for it. The DualSense Edge tells the same report.
+ */
+const SONY = 0x054c, DUALSENSE = [0x0ce6, 0x0df2];
+const DS_REPORT = 0x01, DS_LENGTH = 11;
+const DS_HAT = [PAD.UP, PAD.UP | PAD.RIGHT, PAD.RIGHT, PAD.DOWN | PAD.RIGHT, PAD.DOWN, PAD.DOWN | PAD.LEFT, PAD.LEFT, PAD.UP | PAD.LEFT];
+
+/** everything a DualSense's report tells: the state, as the top of this file has it */
+function dualSenseState(d) {
+    const s = rest(), wide = (v) => v * 257 - 32768;       // 0 to 255 -> -32768 to 32767
+    s.lx = wide(d[1]); s.ly = -1 - wide(d[2]);             // (up is the greater number in the state)
+    s.rx = wide(d[3]); s.ry = -1 - wide(d[4]);
+    s.lt = Math.round(d[5] * TRIGGER_MAX / 255); s.rt = Math.round(d[6] * TRIGGER_MAX / 255);
+    s.buttons |= DS_HAT[d[8] & 0x0f] || 0;
+    if (d[8] & 0x10) s.buttons |= PAD.X;                   // Square
+    if (d[8] & 0x20) s.buttons |= PAD.A;                   // Cross
+    if (d[8] & 0x40) s.buttons |= PAD.B;                   // Circle
+    if (d[8] & 0x80) s.buttons |= PAD.Y;                   // Triangle
+    if (d[9] & 0x01) s.buttons |= PAD.L;
+    if (d[9] & 0x02) s.buttons |= PAD.R;
+    if (d[9] & 0x10) s.buttons |= PAD.SELECT;              // Create
+    if (d[9] & 0x20) s.buttons |= PAD.START;               // Options
+    if (d[9] & 0x40) s.buttons |= PAD_FULL.LS;
+    if (d[9] & 0x80) s.buttons |= PAD_FULL.RS;
+    return s;
+}
+
+class DualSense {
+    /** nothing switches it on */
+    start() { return []; }
+
+    /** one packet from the pad -> { buttons, state } (as Gip.packet has them), {} for anything but its report */
+    packet(d) {
+        if (!d || d.length < DS_LENGTH || d[0] !== DS_REPORT) return {};
+        const s = dualSenseState(d);
+        let b = s.buttons;
+        if (s.lx > STICK) b |= PAD.RIGHT; else if (s.lx < -STICK) b |= PAD.LEFT;
+        if (s.ly > STICK) b |= PAD.UP; else if (s.ly < -STICK) b |= PAD.DOWN;
+        if (d[10] & 0x01) b |= PAD_FULL.GUIDE;             // the PS button
+        return { buttons: b, state: s };
+    }
+}
+
 /* ---------- the pads that are plugged in ---------- */
 const disk = {
     list(dir) { try { return fs.readdirSync(dir); } catch (e) { return []; } },
@@ -163,8 +220,14 @@ function find(opts) {
     const three = (n) => ('00' + n).slice(-3);
     io.list(sys).filter((n) => /^\d+-\d+(\.\d+)*:\d+\.\d+$/.test(n)).sort().forEach((n) => {
         const dir = sys + '/' + n, hex = (file) => { const v = io.read(file); return v === null ? NaN : parseInt(v, 16); };
-        if (hex(dir + '/bInterfaceClass') !== 0xff || hex(dir + '/bInterfaceSubClass') !== 0x47 || hex(dir + '/bInterfaceProtocol') !== 0xd0) return;
-        if (hex(dir + '/bInterfaceNumber') !== 0) return;         // (the buttons; a pad's other interfaces are a headset's)
+        const usb = sys + '/' + n.split(':')[0], vid = hex(usb + '/idVendor') || 0, pid = hex(usb + '/idProduct') || 0;
+        const cls = hex(dir + '/bInterfaceClass'), iface = hex(dir + '/bInterfaceNumber');
+        let kind = null;
+        // an Xbox pad's buttons are its first interface (its others are a headset's)...
+        if (cls === 0xff && hex(dir + '/bInterfaceSubClass') === 0x47 && hex(dir + '/bInterfaceProtocol') === 0xd0 && iface === 0) kind = 'gip';
+        // ...a DualSense's are its one HID interface (its others are a headset's too)
+        else if (cls === 0x03 && vid === SONY && DUALSENSE.indexOf(pid) >= 0 && iface >= 0 && iface < 256) kind = 'dualsense';
+        if (!kind) return;
         if (io.has(dir + '/driver')) return;
         let epIn = null, epOut = null;
         io.list(dir).filter((e) => /^ep_[0-9a-f]{2}$/.test(e)).sort().forEach((e) => {
@@ -174,12 +237,11 @@ function find(opts) {
             if (addr & 0x80) { if (!epIn) epIn = { addr, size }; } else if (!epOut) epOut = { addr, size };
         });
         if (!epIn || !epOut) return;
-        const usb = sys + '/' + n.split(':')[0];
         const bus = parseInt(io.read(usb + '/busnum'), 10), num = parseInt(io.read(usb + '/devnum'), 10);
         if (!(bus > 0 && bus < 1000 && num > 0 && num < 1000)) return;
         out.push({
-            kind: 'gip', node: nodes + '/' + three(bus) + '/' + three(num), iface: 0, epIn: epIn.addr, epOut: epOut.addr,
-            packet: Math.min(1024, Math.max(8, epIn.size || 64)), vid: hex(usb + '/idVendor') || 0, pid: hex(usb + '/idProduct') || 0,
+            kind, node: nodes + '/' + three(bus) + '/' + three(num), iface, epIn: epIn.addr, epOut: epOut.addr,
+            packet: Math.min(1024, Math.max(8, epIn.size || 64)), vid, pid,
             name: String(io.read(usb + '/product') || '').replace(/[^\x20-\x7e]/g, '').trim().slice(0, 40) || 'Gamepad',
         });
     });
@@ -192,7 +254,7 @@ function find(opts) {
  *         onButtons(bits), onState(state), onClose(why, unplugged), log(line) }
  */
 function open(dev, opts) {
-    const o = opts || {}, log = o.log || (() => {}), gip = new Gip(dev);
+    const o = opts || {}, log = o.log || (() => {}), gip = dev.kind === 'dualsense' ? new DualSense() : new Gip(dev);
     const args = o.pipe.slice(1).concat([dev.node, String(dev.iface), dev.epIn.toString(16), dev.epOut.toString(16), String(dev.packet)]);
     let child = null, buttons = 0, state = rest(), text = '', errText = '', lastErr = '', over = false, said = 0;
     const end = (why, unplugged) => { if (over) return; over = true; if (o.onClose) o.onClose(why, !!unplugged); };
@@ -240,4 +302,4 @@ function open(dev, opts) {
     return { close() { if (over) return; over = true; stop(); } };
 }
 
-module.exports = { PAD, PAD_FULL, STICK, TRIGGER_MAX, Gip, find, open };
+module.exports = { PAD, PAD_FULL, STICK, TRIGGER_MAX, Gip, DualSense, find, open };

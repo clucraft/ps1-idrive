@@ -37,6 +37,8 @@ No game and no BIOS comes with it, except Pad Test, a small test program written
 | Menu, View | Start, Select |
 | **both sticks pressed in together, or the Xbox button** | back to the list of games (the game is kept) |
 
+**A PlayStation 5 pad (DualSense, DualSense Edge) on a cable** (since app and loader 0.1.1): its buttons, sticks and triggers are the game's own, Create is Select and Options is Start. The PS button, or both sticks pressed in together, goes back to the list of games. The touchpad, the microphone's button, the lights and the rumble do nothing. On Bluetooth it is not read, and neither is a PlayStation 4 pad.
+
 With the setting *The game's pad* on "First pad", the game sees the pad without sticks that the first PlayStations came with, and the left stick is the D-pad: for the few games that do not know a DualShock.
 
 **The iDrive controller** steers the menus, and is enough for a slow game: push is the D-pad, press is Cross, a click right is Circle, a click left is Start (the settings change which). **BACK** returns to the menu; the game is kept and carries on where it was left.
@@ -95,7 +97,7 @@ On the car's speakers, in place of the radio while a game runs. The setting *Sou
  │ menus, tabs, settings                │ ───────► │ service.js (root): the games' list, the firewall rule   │
  │ picture -> the head unit's renderer  │ ◄─────── │   ├ ps1-core (nobody): the emulator, one process a game │
  │ pad and controller -> the emulator   │  packets │   ├ page.js (nobody): the page a phone sends games to   │
- │ sound -> the loader's player         │          │   ├ ps1-usbpipe: the Xbox pad's USB packets             │
+ │ sound -> the loader's player         │          │   ├ ps1-usbpipe: the gamepad's USB packets              │
  └──────────────────────────────────────┘          │   └ ps1-sound: the game's sound into the car's mixer    │
                                                    └─────────────────────────────────────────────────────────┘
 ```
@@ -110,7 +112,7 @@ The app connects to the loader's socket and asks for a game by an id out of the 
 
 **All of this ran on a PC, on 2026-12-09: Windows 11 on a Ryzen 7 9800X3D, the emulator inside WSL2 (Ubuntu 26.04). No head unit has run any of it.**
 
-- **The tests** (`npm test`): 48 checks pass on Node 24 and on Node 8.17 on Windows (the emulator through WSL), and on Node 8.17 on Linux in WSL (the emulator as on a head unit: started by the loader and handed the app's connection). They cover the packets; picture widths; the pad's mapping; the iDrive controller; the tabs; the loader's game checks, zips, and the page a phone uses (over HTTP, with a stand-in for the firewall program); playing through the loader with a stand-in for the emulator; the gamepad and the sound with stand-ins for their programs; and the real emulator.
+- **The tests** (`npm test`): 51 checks pass on Node 24 and on Node 8.17 on Windows (the emulator through WSL), and on Node 8.17 on Linux in WSL (the emulator as on a head unit: started by the loader and handed the app's connection). They cover the packets; picture widths; the pad's mapping; the iDrive controller; the tabs; the loader's game checks, zips, and the page a phone uses (over HTTP, with a stand-in for the firewall program); playing through the loader with a stand-in for the emulator; the gamepad and the sound with stand-ins for their programs; and the real emulator.
 - **The real emulator** (PCSX-ReARMed 73926073, lightrec): Pad Test through the loader at 60 pictures a second of 320 x 240, with sound, a held button changing the picture, the memory card written, the game's place saved and found again. Its self-check takes about 90 ms for 2 s of Pad Test on this PC: 22 times a PlayStation's speed, on a processor several times the head unit's.
 - **A disc**: Pad Test on a disc image the tests make ([`tools/disc.js`](tools/disc.js): a `.cue` and its `.bin`) starts from the disc's own boot file and plays; two such discs as one game, and the disc changed while it runs.
 - **A `.chd`**: the same disc compressed as a CHD of a CD ([`tools/chd.js`](tools/chd.js): hunks of eight sectors packed with zlib, the compressed map, the track's description) plays through the loader, the reader checking every hunk's checksum. By hand, once: the same with the hunks packed with LZMA, which is what chdman uses for a game's data as a rule (Python's `lzma` did the packing). Both are CHDs this project wrote from the format, not files chdman wrote.
@@ -123,6 +125,7 @@ What has **not** run anywhere:
 - **A `.pbp`.** The loader's check for one is tested; the emulator's reader for it is PCSX-ReARMed's own, built in, and has not been given a file.
 - **A real BIOS.** Only the emulator's stand-in.
 - **A real gamepad** in this project. The reader is the NES and SNES loaders' (which an Xbox One S pad played on a car); the sticks and triggers it now passes on were tested against a stand-in.
+- **A PlayStation 5 pad at all** (2026-12-10). Nobody has plugged one in, here or on a car. What it tells is read as the Linux kernel's driver reads it (`hid-playstation.c`), and the tests give the loader such reports through a stand-in. Not known: whether the pad tells its buttons without anything being asked of it first (the loader sends it nothing, and its helper could not send what a HID host asks at the start), and what a head unit makes of the pad's other three USB interfaces, which are a headset's. `node tools/pad-try.js --raw` reads a real one on a PC.
 - **Sound to a loudspeaker.** The game's sound reaches the loader's player in the tests; nobody has heard it.
 - **A phone.** The page was used from a desktop browser and from the tests.
 
@@ -142,6 +145,7 @@ ssh root@<address> "grep -e 'ps1' -e 'gamepad:' -e 'sound:' -e 'car audio:' /var
 2. **The emulator's self-check.** The log's line `the emulator checked itself: ok ... 120 frames in N ms`. This is the first real question: does the recompiler's code run on the head unit at all (as the user `nobody`, with memory it may both write and run), and how fast. 2000 / N is how many times a PlayStation's speed the head unit manages on the lightest program there is (this PC: 22); a real game is many times that work, so a small number here means little is left for one. If it says `failed`, the app shows why: that line is what to report.
 3. **Pad Test with the iDrive controller.** Its frame counter against a watch for a minute; the panel's line "60 of 60 a second, N% of a core". Then the four picture widths in the settings.
 4. **The Xbox pad.** Every button lights its own light, the sticks move the two dots, the triggers light L2 and R2. Both sticks pressed in, or the Xbox button, go back to the list.
+   **A PS5 pad** the same way, and it is the less certain one. Before plugging it in for a game, see what the head unit does with it at all: does anything about the sound change (the pad is also a USB headset)? Then Pad Test. If nothing lights, the loader's lines say how far it got: `journalctl -u clucraft-ps1-loader | grep gamepad` shows `gamepad: DualSense Wireless Controller (054c:0ce6) at ...` when it was found, and why its helper ended if it did.
 5. **Sound, still in Pad Test.** Is it there, does the radio come back when the game is left?
 6. **A game of your own from the phone**, a light one first (2D), as a `.zip`. How long does the upload take, does it start, at what speed? The panel shows "N of 60 a second" and how many pictures were not shown.
 7. **A 3D game.** If it is slow: *High-resolution pictures* shrunk, *Second processor core* always, and the log's lines.
@@ -203,7 +207,7 @@ The loader is installed as it is in `loader/`. A change to it needs a new `versi
 
 - **Everything on a car**, and speed above all: the head unit's Atom A3960 is a slow processor for a PlayStation. 2D games are the likelier ones to run at full speed.
 - **Commercial games, a `.chd` from chdman, `.pbp`, a real BIOS, a real pad, audible sound:** see above.
-- **Gamepads other than an Xbox One or Series pad on a cable,** a second player, vibration, and analogue triggers (a trigger is a button here, as on a PlayStation pad).
+- **Gamepads other than an Xbox One or Series pad or a PS5 pad on a cable** (no PS4 pad, nothing on Bluetooth), a second player, vibration, and analogue triggers (a trigger is a button here, as on a PlayStation pad).
 - **A PAL game** runs at its 50 pictures a second on the 60 Hz screen, so it scrolls less smoothly.
 - **Room for games:** they are kept on the head unit's own disk, in `/var/opt/clucraft-ps1-loader/library`. How much room a head unit has there is not known; the app's *Add games* tab shows it. A USB stick needs none.
 - **Removing the loader** in the Store can be expected to remove its folder, games and memory cards included.
@@ -216,7 +220,7 @@ app/                  the app (Node 8): main.js and its parts
   game.js corelink.js   the connection to the emulator, and its packets
   library.js            the games' list, from the loader
   picture.js            the picture's widths
-  pad.js controls.js    the Xbox pad and the iDrive controller as a PlayStation pad
+  pad.js controls.js    the gamepad and the iDrive controller as a PlayStation pad
   tabs.js phone.js qr.js  the drawn tabs, the phone's page, the QR code
   sound.js caraudio.js  the sound's way to the loader, and the car's speakers
 core/                 the emulator's frontend (ps1_core.c) and its build (build.js)

@@ -4,8 +4,8 @@
 //
 //   node fake-usbpipe.js <log file> <what the pad does> <device node> <interface> <IN> <OUT> <packet bytes>
 //
-// What the pad does, once it is switched on, separated by commas: a packet in hex is sent, "ms<n>" waits that
-// long, "pulled" waits for the test to pull the pad out (a file <log file>.pull) and ends as ps1-usbpipe does then
+// What the pad does, once it is switched on (or at once, when the first word is "unasked"), separated by commas:
+// a packet in hex is sent, "ms<n>" waits that long, "pulled" waits for the test to pull the pad out (a file <log file>.pull) and ends as ps1-usbpipe does then
 // (exit 1). The log gets "args ..." at the start, every packet for the pad as "out <hex>", "gone" when it is
 // pulled out, and "end" when stdin ends (the loader lets go of the pad).
 const fs = require('fs');
@@ -29,6 +29,8 @@ function next() {
 }
 
 let text = '', on = false;
+// "unasked" first: a pad that tells its buttons without being switched on (a PlayStation 5 pad)
+if (steps[0] === 'unasked') { steps.shift(); on = true; setTimeout(next, 10); }
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (d) => {
     text += d;

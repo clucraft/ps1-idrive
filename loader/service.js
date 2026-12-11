@@ -76,7 +76,7 @@ const pads = require('./pad');
 const sounds = require('./sound');
 const core = require('./core');
 
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 const PAD_STATE_MS = 4;             // the sticks are told at most this often
 const CORE_LINES = 150;             // lines of the emulator's own talk that go to the log, a game
 const VAR_KEY = /^pcsx_rearmed_[a-z0-9_]{1,48}$/, VAR_VALUE = /^[A-Za-z0-9 ._+()%-]{1,40}$/;
@@ -141,7 +141,7 @@ function createService(opts) {
     const view = () => (page
         ? { open: true, url: page.urls[0] || null, urls: page.urls, nets: page.nets, until: page.until, firewall: page.firewall, saved: page.saved, note: page.note, receiving: page.receiving }
         : { open: false, why: whyClosed });
-    const padView = () => (pad ? { on: true, name: pad.dev ? pad.dev.name : null, buttons: pad.buttons, state: pad.state, error: pad.error } : { on: false });
+    const padView = () => (pad ? { on: true, name: pad.dev ? pad.dev.name : null, kind: pad.dev ? pad.dev.kind : null, buttons: pad.buttons, state: pad.state, error: pad.error } : { on: false });
     const soundView = () => (sound ? { on: true, state: sound.state, error: sound.error } : { on: false });
     const gameView = () => (game ? { on: true, id: game.id, name: game.name } : { on: false });
     const status = () => ({ ok: true, version: VERSION, app: !!games.findApp(o.oapDir), core: core.present(), page: view(), pad: padView(), sound: soundView(), game: gameView() });
